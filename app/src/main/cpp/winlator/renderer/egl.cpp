@@ -4,6 +4,7 @@
 #define printf(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
 
 void EGLRenderer::start() {
+    stopped = false;
     renderingThread = std::thread(&EGLRenderer::renderingThreadLoop, this);
 }
 
@@ -47,6 +48,9 @@ void EGLRenderer::changeSurface(int width, int height) {
 void EGLRenderer::stop() {
     stopped = true;
     renderLock.notify();
+    if (renderingThread.joinable() &&
+        renderingThread.get_id() != std::this_thread::get_id())
+        renderingThread.join();
 }
 
 void EGLRenderer::pause() {
