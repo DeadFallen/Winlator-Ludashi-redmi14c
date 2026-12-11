@@ -1,4 +1,3 @@
-
 package com.winlator.cmod.widget.gpu
 
 /**
@@ -11,7 +10,6 @@ object KgslBusy {
 
     @Volatile
     var status = "disabled: unsupported Qualcomm KGSL interface"
-        private set
 
     class Reader internal constructor() : AutoCloseable {
         fun run(on: Boolean) = Unit
