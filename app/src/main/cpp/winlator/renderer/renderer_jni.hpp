@@ -104,17 +104,35 @@ class JNICache {
         JNICache() {}
         
         JNIEnv *getEnv() {
+            return getEnv(nullptr);
+        }
+
+        JNIEnv *getEnv(bool *attached) {
+            if (attached) *attached = false;
+            if (!vm) return nullptr;
+
             JNIEnv *env = nullptr;
             jint result = vm->GetEnv((void**)&env, JNI_VERSION_1_6);
-            if (result == JNI_EDETACHED) {
-                vm->AttachCurrentThread(&env, nullptr);
-            }
+            if (result == JNI_OK) return env;
+            if (result != JNI_EDETACHED) return nullptr;
+
+            if (vm->AttachCurrentThread(&env, nullptr) != JNI_OK)
+                return nullptr;
+            if (attached) *attached = true;
             return env;
         }
-        
+
+        void deleteGlobalRef(jobject ref) {
+            if (!ref) return;
+            bool attached = false;
+            JNIEnv *env = getEnv(&attached);
+            if (env) env->DeleteGlobalRef(ref);
+            if (attached) vm->DetachCurrentThread();
+        }
+
         void detachEnv(JNIEnv *env) {
-            (void)env; // JNIEnv is owned by the JVM.
-            vm->DetachCurrentThread();
+            (void)env;
+            if (vm) vm->DetachCurrentThread();
         }
         
         void init (JavaVM *vm, JNIEnv *env) {
@@ -185,3 +203,5 @@ class JNICache {
             this->xserverDisplayActivityClass = (jclass)env->NewGlobalRef(xserverDisplayActivityClass);
         }
 };
+
+extern JNICache cache;
