@@ -31,7 +31,12 @@ struct ComposerTexture {
     VkDescriptorSet vkDescriptorSet;
 };
 
-struct Drawable { 
+struct Drawable {
+    ~Drawable() {
+        cache.deleteGlobalRef(drawableObj);
+        drawableObj = nullptr;
+    }
+
     int id;
     int width;
     int format;
@@ -42,7 +47,7 @@ struct Drawable {
     bool isDirectContent;
     bool isDisplayX;
     void *data;
-    jobject drawableObj;
-    AHardwareBuffer *ahb;
+    jobject drawableObj{nullptr};
+    AHardwareBuffer *ahb{nullptr};
     int sync_fence;
 };
