@@ -7,9 +7,6 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wno-unused-function -Wimplicit-function
 add_subdirectory(OpenXR-SDK)
 add_subdirectory(patchelf)
 add_subdirectory(adrenotools)
-
-add_library(gpuusage SHARED gpuusage/kgsl_busy.c)
-
 # Shaders for Winlator Labs' offscreen rotating 3D cube benchmark.
 # Generated only at build time; no impact on normal VulkanRendererContext.
 add_custom_command(
