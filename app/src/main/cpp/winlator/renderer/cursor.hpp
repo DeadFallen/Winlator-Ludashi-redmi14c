@@ -6,12 +6,17 @@
 #include "renderer_jni.hpp"
 
 struct Cursor {
+    ~Cursor() {
+        cache.deleteGlobalRef(cursorObj);
+        cursorObj = nullptr;
+    }
+
     int id;
     std::unique_ptr<struct Drawable> image;
     int hotspotX;
     int hotspotY;
     bool visible;
-    jobject cursorObj;
+    jobject cursorObj{nullptr};
 };
 
 struct Pointer {
