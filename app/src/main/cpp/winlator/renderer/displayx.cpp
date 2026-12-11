@@ -619,8 +619,10 @@ void DisplayX::stop() {
     // All DisplayX worker threads are stopped; release SurfaceControls and
     // composer resources while their transactions are still valid.
     auto rootWindow = windowManager->getRootWindow();
-    if (rootWindow)
+    if (rootWindow) {
+        destroyRootWindowControl();
         releaseWindowControls(rootWindow);
+    }
     destroyRootCursorControl();
     if (windowTransaction) pfnASurfaceTransactionApply(windowTransaction);
     if (cursorTransaction) pfnASurfaceTransactionApply(cursorTransaction);
