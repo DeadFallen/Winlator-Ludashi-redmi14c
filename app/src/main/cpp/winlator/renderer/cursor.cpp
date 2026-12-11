@@ -13,6 +13,7 @@ CursorManager::~CursorManager() {
 
 void CursorManager::addCursor(int id, std::unique_ptr<struct Cursor> cursor) {
     auto lock = cursorLock.lock();
+    pendingRemoval.erase(id);
     this->cursors[id] = std::move(cursor);
 }
 
@@ -28,12 +29,21 @@ void CursorManager::removeCursor(JNIEnv *env, Cursor *cursor) {
             removed = std::move(it->second);
             cursors.erase(it);
         }
+        pendingRemoval.erase(cursor->id);
     }
+}
+
+bool CursorManager::markCursorForRemoval(int id) {
+    auto lock = cursorLock.lock();
+    if (cursors.find(id) == cursors.end())
+        return false;
+    return pendingRemoval.insert(id).second;
 }
 
 Cursor* CursorManager::getCursor(int id) {
     auto lock = cursorLock.lock();
-    return this->cursors[id].get();
+    auto it = cursors.find(id);
+    return it == cursors.end() ? nullptr : it->second.get();
 }
 
 void CursorManager::setRootCursor(std::unique_ptr<struct Cursor> cursor) {
