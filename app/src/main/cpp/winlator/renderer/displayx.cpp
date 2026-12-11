@@ -615,7 +615,20 @@ void DisplayX::stop() {
     presentRequests.clear();
     while (!windowQueue.empty()) windowQueue.pop();
     while (!cursorQueue.empty()) cursorQueue.pop();
-    pfnASurfaceTransactionDelete(windowTransaction); pfnASurfaceTransactionDelete(cursorTransaction);
+
+    // All DisplayX worker threads are stopped; release SurfaceControls and
+    // composer resources while their transactions are still valid.
+    auto rootWindow = windowManager->getRootWindow();
+    if (rootWindow)
+        releaseWindowControls(rootWindow);
+    destroyRootCursorControl();
+    if (windowTransaction) pfnASurfaceTransactionApply(windowTransaction);
+    if (cursorTransaction) pfnASurfaceTransactionApply(cursorTransaction);
+
+    pfnASurfaceTransactionDelete(windowTransaction);
+    pfnASurfaceTransactionDelete(cursorTransaction);
+    windowTransaction = nullptr;
+    cursorTransaction = nullptr;
 }
 
 void DisplayX::pause() {
