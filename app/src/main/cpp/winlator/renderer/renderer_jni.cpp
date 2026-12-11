@@ -385,8 +385,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
     if (!cursor) return;
     
     if (!xserver.isDisplayX()) {
-        renderer.queueEvent([cursor, id] {
-            cursor = cursorManager.getCursor(id);
+        renderer.queueEvent([id] {
+            auto cursor = cursorManager.getCursor(id);
             if (!cursor) return;
             bool attached = false;
             JNIEnv *env = cache.getEnv(&attached);
@@ -413,8 +413,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
             if (attached) cache.vm->DetachCurrentThread();
         });
     } else {
-        displayX.queueCursorEvent([cursor, id] {
-            cursor = cursorManager.getCursor(id);
+        displayX.queueCursorEvent([id] {
+            auto cursor = cursorManager.getCursor(id);
             if (!cursor) return;
             bool attached = false;
             JNIEnv *env = cache.getEnv(&attached);
