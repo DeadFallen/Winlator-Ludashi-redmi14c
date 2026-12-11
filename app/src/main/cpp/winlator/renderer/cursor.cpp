@@ -17,12 +17,17 @@ void CursorManager::addCursor(int id, std::unique_ptr<struct Cursor> cursor) {
 }
 
 void CursorManager::removeCursor(JNIEnv *env, Cursor *cursor) {
-    env->DeleteGlobalRef(cursor->cursorObj);
-    env->DeleteGlobalRef(cursor->image->drawableObj);
-    
+    (void)env;
+    if (!cursor) return;
+
+    std::unique_ptr<struct Cursor> removed;
     {
         auto lock = cursorLock.lock();
-        this->cursors.erase(cursor->id);
+        auto it = cursors.find(cursor->id);
+        if (it != cursors.end()) {
+            removed = std::move(it->second);
+            cursors.erase(it);
+        }
     }
 }
 
