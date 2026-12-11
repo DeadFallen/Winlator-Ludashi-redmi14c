@@ -82,6 +82,16 @@ void WindowManager::deleteWindow(Window *window) {
     // Destroy JNI global references after releasing the window-map lock.
 }
 
+void WindowManager::clear() {
+    std::unordered_map<int, std::unique_ptr<struct Window>> removed;
+    {
+        auto lock = windowLock.lock();
+        rootWindow = nullptr;
+        removed.swap(windows);
+    }
+    // Window destructors release JNI global references outside the map lock.
+}
+
 void WindowManager::reparentWindow(Window *window, Window *parent) {
     auto oldParent = window->parent;
     
