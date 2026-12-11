@@ -11,6 +11,18 @@ CursorManager::~CursorManager() {
     releaseRootCursorImage();
 }
 
+void CursorManager::clear() {
+    releaseRootCursorImage();
+    std::unordered_map<int, std::unique_ptr<struct Cursor>> removed;
+    {
+        auto lock = cursorLock.lock();
+        removed.swap(cursors);
+        pendingRemoval.clear();
+    }
+    rootCursor.reset();
+    control = nullptr;
+}
+
 void CursorManager::addCursor(int id, std::unique_ptr<struct Cursor> cursor) {
     auto lock = cursorLock.lock();
     pendingRemoval.erase(id);
