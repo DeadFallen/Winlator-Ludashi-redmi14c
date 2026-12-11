@@ -70,10 +70,16 @@ void WindowManager::deleteWindow(Window *window) {
             parent->surface = nullptr;
     }
     
+    std::unique_ptr<struct Window> removed;
     {
         auto lock = windowLock.lock();
-        this->windows.erase(window->id);
+        auto it = windows.find(window->id);
+        if (it != windows.end()) {
+            removed = std::move(it->second);
+            windows.erase(it);
+        }
     }
+    // Destroy JNI global references after releasing the window-map lock.
 }
 
 void WindowManager::reparentWindow(Window *window, Window *parent) {
