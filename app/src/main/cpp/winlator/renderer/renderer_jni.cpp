@@ -683,6 +683,23 @@ Java_com_winlator_cmod_widget_XServerView_nativeStop(JNIEnv *env, jobject thiz) 
         displayX.stop();
     else
         renderer.stop();
+
+    // Renderer threads are now stopped, so no queued callback can use these
+    // objects or their JNI references.
+    windowManager.clear();
+    cursorManager.clear();
+
+    cache.deleteGlobalRef(xserver.windowManager);
+    cache.deleteGlobalRef(xserver.inputDeviceManager);
+    cache.deleteGlobalRef(xserver.xserver);
+    cache.deleteGlobalRef(xserver.xserverDisplayActivity);
+    xserver.windowManager = nullptr;
+    xserver.inputDeviceManager = nullptr;
+    xserver.xserver = nullptr;
+    xserver.xserverDisplayActivity = nullptr;
+    xserver.displayDriver.clear();
+    xserver.refreshRate = 0.0f;
+    xserver.isShowFPS.store(false, std::memory_order_relaxed);
 }
 
 extern "C" JNIEXPORT void JNICALL
