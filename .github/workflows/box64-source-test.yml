@@ -1,0 +1,73 @@
+
+name: Box64 ARM64 source test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-box64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout Box64 source
+        uses: actions/checkout@v4
+        with:
+          repository: ptitSeb/box64
+          ref: v0.4.4
+          path: box64
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake \
+            ninja-build \
+            gcc-aarch64-linux-gnu \
+            g++-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu \
+            python3 \
+            git
+
+      - name: Configure ARM64 Dynarec
+        working-directory: box64
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DARM64=ON \
+            -DARM_DYNAREC=ON \
+            -DBAD_SIGNAL=ON \
+            -DNOGIT=OFF \
+            -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+            -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc \
+            -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
+            -G Ninja
+
+      - name: Compile
+        run: |
+          cmake --build box64/build --parallel 2
+
+      - name: Verify binary
+        run: |
+          set -e
+          find box64/build -type f -name box64 -print
+          BIN="$(find box64/build -type f -name box64 | head -n 1)"
+          test -n "$BIN"
+          file "$BIN"
+          aarch64-linux-gnu-readelf -h "$BIN"
+          aarch64-linux-gnu-readelf -d "$BIN" || true
+          mkdir -p output
+          cp "$BIN" output/box64
+          sha256sum output/box64
+
+      - name: Upload experimental binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: Box64-ARM64-Source-Test
+          path: output/box64
+          if-no-files-found: error
+          compression-level: 0
