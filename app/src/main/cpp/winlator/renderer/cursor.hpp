@@ -1,6 +1,7 @@
 #pragma once
 
 #include <unordered_map>
+#include <unordered_set>
 
 #include "drawable.hpp"
 #include "renderer_jni.hpp"
@@ -35,6 +36,7 @@ struct CursorLock {
 class CursorManager {
     private:
         std::unordered_map<int, std::unique_ptr<struct Cursor>> cursors;
+        std::unordered_set<int> pendingRemoval;
         std::unique_ptr<struct Cursor> rootCursor;
         void releaseRootCursorImage();
         
@@ -48,5 +50,6 @@ class CursorManager {
         Cursor *getRootCursor();
         void addCursor(int id, std::unique_ptr<struct Cursor> cursor);
         void removeCursor(JNIEnv *env, Cursor *cursor);
+        bool markCursorForRemoval(int id);
         Cursor *getCursor(int id);
 };
