@@ -1,0 +1,73 @@
+
+name: Redmi 14C Debug APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - redmi14c-dev
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android components
+        run: |
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;29.0.14206865" \
+            "cmake;3.22.1"
+          yes | sdkmanager --licenses
+
+      - name: Rust ARM64
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Prepare native tools
+        run: bash .github/scripts/prepare-native-tools.sh
+
+      - name: Prepare Steam launcher
+        run: bash .github/scripts/prepare-steam-launcher.sh
+
+      - name: Prepare Gradle
+        run: bash .github/scripts/prepare-gradle.sh
+
+      - name: Build Debug APK
+        run: |
+          bash gradlew assembleDebug \
+            --no-daemon \
+            --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m" \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            --no-configuration-cache \
+            --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ludashi-Redmi14C-Debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
