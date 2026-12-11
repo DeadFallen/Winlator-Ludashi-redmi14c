@@ -284,21 +284,29 @@ void EGLRenderer::renderWindows() {
 
 void EGLRenderer::renderCursor() {
     jobject pointWindowObj = env->CallObjectMethod(xServer->inputDeviceManager, cache->getPointWindow);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
+    if (pointWindowObj == nullptr) return;
+
     jint id = env->GetIntField(pointWindowObj, cache->windowID);
+    env->DeleteLocalRef(pointWindowObj);
+
     auto pointWindow = windowManager->getWindow(id);
     auto cursor = (pointWindow != nullptr) ? pointWindow->cursor : nullptr;
+    auto rootCursor = cursorManager->getRootCursor();
     int x = std::clamp(cursorManager->pointer.posX, 0, windowManager->getRootWindow()->width - 1);
     int y = std::clamp(cursorManager->pointer.posY, 0, windowManager->getRootWindow()->height - 1);
 
     if (cursor != nullptr) {
         if (cursor->visible)
             renderDrawable(cursor->image.get(), x - cursor->hotspotX, y - cursor->hotspotY, false);
-    }    
-    else {
-        renderDrawable(cursorManager->getRootCursor()->image.get(), x, y, false);
-    }        
+    }
+    else if (rootCursor != nullptr && rootCursor->image != nullptr) {
+        renderDrawable(rootCursor->image.get(), x, y, false);
+    }
 }
-
 void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow) {
     if (drawable == nullptr) return;
     
@@ -317,6 +325,8 @@ void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow
         drawable->glTexture->sizeChanged = false;
     }
         
+    if (!drawable->glTexture) return;
+
     if (drawable->glTexture->isDirty) {
         updateTextureDrawable(drawable->glTexture.get(), drawable->width, drawable->height, drawable->data);
         drawable->glTexture->isDirty = false;
