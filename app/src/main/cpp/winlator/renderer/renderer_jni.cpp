@@ -2,6 +2,8 @@
 #include "effect_composer.hpp"
 #include "displayx.hpp"
 #include <cstdint>
+#include <memory>
+#include <limits>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -33,9 +35,20 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     jobject rootWindowObj = env->GetObjectField(windowManagerObj, cache.rootWindow);
     
     jstring displayDriver = (jstring)env->CallObjectMethod(xServer, cache.getDisplayDriver);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
+    if (!displayDriver) return;
+
     const char *p = env->GetStringUTFChars(displayDriver, nullptr);
+    if (!p) {
+        env->DeleteLocalRef(displayDriver);
+        return;
+    }
     std::string dispDriver(p);
     env->ReleaseStringUTFChars(displayDriver, p);
+    env->DeleteLocalRef(displayDriver);
     
     auto rootWindow = std::make_unique<struct Window>();
     
@@ -84,18 +97,38 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     windowManager.addWindow(rootWindow->id, std::move(rootWindow));
     
     jclass contextClass = env->GetObjectClass(context);
+    if (!contextClass) return;
     jmethodID getAssets = env->GetMethodID(contextClass, "getAssets", "()Landroid/content/res/AssetManager;");
+    if (!getAssets) {
+        env->DeleteLocalRef(contextClass);
+        return;
+    }
     jobject assetManagerObject = env->CallObjectMethod(context, getAssets);
+    if (env->ExceptionCheck() || !assetManagerObject) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(contextClass);
+        return;
+    }
     AAssetManager *assetManager = AAssetManager_fromJava(env, assetManagerObject);
-    
+    env->DeleteLocalRef(assetManagerObject);
+    env->DeleteLocalRef(contextClass);
+    if (!assetManager) return;
+
     AAsset *cursorAsset = AAssetManager_open(assetManager, "cursor.png", AASSET_MODE_BUFFER);
+    if (!cursorAsset) return;
     off_t len = AAsset_getLength(cursorAsset);
     const unsigned char *data = static_cast<const unsigned char *>(AAsset_getBuffer(cursorAsset));
-    
-    int w, h, c, ret;
-    unsigned char *cursorData = stbi_load_from_memory(data, len, &w, &h, &c, 4);
-    
+    if (!data || len <= 0 || len > std::numeric_limits<int>::max()) {
+        AAsset_close(cursorAsset);
+        return;
+    }
+
+    int w = 0, h = 0, c = 0, ret = 0;
+    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> cursorData(
+        stbi_load_from_memory(data, static_cast<int>(len), &w, &h, &c, 4),
+        stbi_image_free);
     AAsset_close(cursorAsset);
+    if (!cursorData || w <= 0 || h <= 0) return;
     
     auto cursorDrawable = std::make_unique<struct Drawable>();
     cursorDrawable->id = -1;
@@ -119,7 +152,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
                  AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
                  
     ret = AHardwareBuffer_allocate(&desc, &cursorDrawable->ahb);
-    if (ret != 0)
+    if (ret != 0 || !cursorDrawable->ahb)
         return; 
         
     AHardwareBuffer_Desc outDesc{};
@@ -129,17 +162,26 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     uint8_t *dst, *src;
         
     ret = AHardwareBuffer_lock(cursorDrawable->ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr, reinterpret_cast<void **>(&dst));
-    if (ret != 0)    
+    if (ret != 0 || !dst) {
+        AHardwareBuffer_release(cursorDrawable->ahb);
+        cursorDrawable->ahb = nullptr;
         return;
-        
-    src = reinterpret_cast<uint8_t *>(cursorData);
+    }
+
+    src = reinterpret_cast<uint8_t *>(cursorData.get());
     
     for (int y = 0; y < h; ++y) {
         memcpy(dst + y * cursorDrawable->stride * 4, src + y * cursorDrawable->width * 4, cursorDrawable->width * 4);
     }
     
-    AHardwareBuffer_unlock(cursorDrawable->ahb, nullptr);
-    
+    ret = AHardwareBuffer_unlock(cursorDrawable->ahb, nullptr);
+    if (ret != 0) {
+        AHardwareBuffer_release(cursorDrawable->ahb);
+        cursorDrawable->ahb = nullptr;
+        return;
+    }
+    cursorData.reset();
+
     auto rootCursor = std::make_unique<struct Cursor>();
     rootCursor->id = cursorDrawable->id;
     rootCursor->image = std::move(cursorDrawable);
@@ -337,34 +379,55 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
     if (!cursor) return;
     
     if (!xserver.isDisplayX()) {
-        renderer.queueEvent([cursor] { 
-            JNIEnv *env = cache.getEnv();
-            if (cursor->image->glTexture != nullptr)
-                renderer.destroyTexture(cursor->image->glTexture.get()); 
-                
-            jobject pointWindowObj = env->CallObjectMethod(xserver.inputDeviceManager, cache.getPointWindow);
-            jint id = env->GetIntField(pointWindowObj, cache.windowID);
+        renderer.queueEvent([cursor] {
+            bool attached = false;
+            JNIEnv *env = cache.getEnv(&attached);
+            if (cursor->image && cursor->image->glTexture)
+                renderer.destroyTexture(cursor->image->glTexture.get());
 
-            auto pointWindow = windowManager.getWindow(id);
-            if (pointWindow && pointWindow->cursor == cursor)
-                pointWindow->cursor = nullptr;
-                
-            cursorManager.removeCursor(env, cursor);
+            if (env) {
+                jobject pointWindowObj = env->CallObjectMethod(xserver.inputDeviceManager, cache.getPointWindow);
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                } else if (pointWindowObj) {
+                    jint pointWindowId = env->GetIntField(pointWindowObj, cache.windowID);
+                    if (!env->ExceptionCheck()) {
+                        auto pointWindow = windowManager.getWindow(pointWindowId);
+                        if (pointWindow && pointWindow->cursor == cursor)
+                            pointWindow->cursor = nullptr;
+                    } else {
+                        env->ExceptionClear();
+                    }
+                }
+                if (pointWindowObj) env->DeleteLocalRef(pointWindowObj);
+                cursorManager.removeCursor(env, cursor);
+            }
+            if (attached) cache.vm->DetachCurrentThread();
         });
-    }
-    else {
+    } else {
         displayX.queueCursorEvent([cursor] {
-            JNIEnv *env = cache.getEnv();
-
-            jobject pointWindowObj = env->CallObjectMethod(xserver.inputDeviceManager, cache.getPointWindow);
-            jint id = env->GetIntField(pointWindowObj, cache.windowID);
-
-            auto pointWindow = windowManager.getWindow(id);
-            if (pointWindow && pointWindow->cursor == cursor)
-                pointWindow->cursor = nullptr;
+            bool attached = false;
+            JNIEnv *env = cache.getEnv(&attached);
+            if (env) {
+                jobject pointWindowObj = env->CallObjectMethod(xserver.inputDeviceManager, cache.getPointWindow);
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                } else if (pointWindowObj) {
+                    jint pointWindowId = env->GetIntField(pointWindowObj, cache.windowID);
+                    if (!env->ExceptionCheck()) {
+                        auto pointWindow = windowManager.getWindow(pointWindowId);
+                        if (pointWindow && pointWindow->cursor == cursor)
+                            pointWindow->cursor = nullptr;
+                    } else {
+                        env->ExceptionClear();
+                    }
+                }
+                if (pointWindowObj) env->DeleteLocalRef(pointWindowObj);
+            }
 
             displayX.updateCursor(nullptr);
             cursorManager.removeCursor(env, cursor);
+            if (attached) cache.vm->DetachCurrentThread();
         });
     }
 }
@@ -648,7 +711,13 @@ Java_com_winlator_cmod_widget_XServerView_nativeRemoveDirectContent(JNIEnv *env,
     auto window = windowManager.getWindow(windowId);
     if (!window) return;
     
-    window->directContents.erase(drawableId);
+    auto it = window->directContents.find(drawableId);
+    if (it == window->directContents.end()) return;
+
+    if (window->externalContent == it->second.get())
+        window->externalContent = nullptr;
+
+    window->directContents.erase(it);
 }
 
 extern "C" JNIEXPORT void JNICALL
