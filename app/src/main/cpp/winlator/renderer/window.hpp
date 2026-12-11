@@ -138,6 +138,7 @@ class WindowManager {
         Window *getWindow(int id);
         void addWindow(int id, std::unique_ptr<struct Window> window);
         void deleteWindow(Window *window);
+        void clear();
         Window* getRootWindow();
         void setRootWindow(Window *window); 
         void reparentWindow(Window *window, Window *parent);
