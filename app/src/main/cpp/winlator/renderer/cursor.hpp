@@ -50,6 +50,7 @@ class CursorManager {
         Cursor *getRootCursor();
         void addCursor(int id, std::unique_ptr<struct Cursor> cursor);
         void removeCursor(JNIEnv *env, Cursor *cursor);
+        void clear();
         bool markCursorForRemoval(int id);
         Cursor *getCursor(int id);
 };
