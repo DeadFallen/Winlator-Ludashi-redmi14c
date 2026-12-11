@@ -152,14 +152,19 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
                  AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
                  
     ret = AHardwareBuffer_allocate(&desc, &cursorDrawable->ahb);
-    if (ret != 0 || !cursorDrawable->ahb)
-        return; 
+    if (ret != 0 || !cursorDrawable->ahb) {
+        if (cursorDrawable->ahb) {
+            AHardwareBuffer_release(cursorDrawable->ahb);
+            cursorDrawable->ahb = nullptr;
+        }
+        return;
+    } 
         
     AHardwareBuffer_Desc outDesc{};
     AHardwareBuffer_describe(cursorDrawable->ahb, &outDesc);
     cursorDrawable->stride = outDesc.stride;
         
-    uint8_t *dst, *src;
+    uint8_t *dst = nullptr, *src = nullptr;
         
     ret = AHardwareBuffer_lock(cursorDrawable->ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr, reinterpret_cast<void **>(&dst));
     if (ret != 0 || !dst) {
@@ -400,8 +405,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
                     }
                 }
                 if (pointWindowObj) env->DeleteLocalRef(pointWindowObj);
-                cursorManager.removeCursor(env, cursor);
             }
+            cursorManager.removeCursor(env, cursor);
             if (attached) cache.vm->DetachCurrentThread();
         });
     } else {
