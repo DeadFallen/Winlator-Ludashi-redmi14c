@@ -12,6 +12,13 @@
 #include "cursor.hpp"
 
 struct Window {
+    ~Window() {
+        cache.deleteGlobalRef(attributes);
+        cache.deleteGlobalRef(windowObj);
+        attributes = nullptr;
+        windowObj = nullptr;
+    }
+
     inline static std::atomic<uint64_t> nextGeneration{1};
     uint64_t generation{nextGeneration.fetch_add(1, std::memory_order_relaxed)};
     int id;
@@ -30,8 +37,8 @@ struct Window {
     Cursor *cursor;
     bool enabled;
     std::vector<Window *> children;
-    jobject attributes;
-    jobject windowObj;
+    jobject attributes{nullptr};
+    jobject windowObj{nullptr};
     std::unordered_map<int, std::unique_ptr<struct Drawable>> directContents;
     Drawable *externalContent;
     ASurfaceControl *control;
