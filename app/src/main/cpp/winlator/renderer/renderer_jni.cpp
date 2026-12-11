@@ -380,11 +380,14 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateCursor(JNIEnv *env, jobjec
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject thiz, jint id) {
+    if (!cursorManager.markCursorForRemoval(id)) return;
     auto cursor = cursorManager.getCursor(id);
     if (!cursor) return;
     
     if (!xserver.isDisplayX()) {
-        renderer.queueEvent([cursor] {
+        renderer.queueEvent([cursor, id] {
+            cursor = cursorManager.getCursor(id);
+            if (!cursor) return;
             bool attached = false;
             JNIEnv *env = cache.getEnv(&attached);
             if (cursor->image && cursor->image->glTexture)
@@ -410,7 +413,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
             if (attached) cache.vm->DetachCurrentThread();
         });
     } else {
-        displayX.queueCursorEvent([cursor] {
+        displayX.queueCursorEvent([cursor, id] {
+            cursor = cursorManager.getCursor(id);
+            if (!cursor) return;
             bool attached = false;
             JNIEnv *env = cache.getEnv(&attached);
             if (env) {
@@ -497,15 +502,23 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
     window->y = y;
     
     if (resized && window->inputOutput) {
-        env->DeleteGlobalRef(window->drawable->drawableObj);
         jobject drawableObj = env->CallObjectMethod(window->windowObj, cache.windowGetContent);
-        window->drawable->drawableObj = env->NewGlobalRef(drawableObj);
-        env->DeleteLocalRef(drawableObj);
-        window->drawable->data = nullptr;
-        window->drawable->width = width;
-        window->drawable->height = height;
-        window->drawable->ahb = (AHardwareBuffer *)env->GetLongField(window->drawable->drawableObj, cache.drawableAHB);
-        window->drawable->stride = env->GetShortField(window->drawable->drawableObj, cache.drawableStride);
+        if (!env->ExceptionCheck() && drawableObj) {
+            jobject newDrawableRef = env->NewGlobalRef(drawableObj);
+            if (newDrawableRef) {
+                jobject oldDrawableRef = window->drawable->drawableObj;
+                window->drawable->drawableObj = newDrawableRef;
+                window->drawable->data = nullptr;
+                window->drawable->width = width;
+                window->drawable->height = height;
+                window->drawable->ahb = (AHardwareBuffer *)env->GetLongField(drawableObj, cache.drawableAHB);
+                window->drawable->stride = env->GetShortField(drawableObj, cache.drawableStride);
+                cache.deleteGlobalRef(oldDrawableRef);
+            }
+            env->DeleteLocalRef(drawableObj);
+        } else if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
         if (window->drawable->glTexture != nullptr) window->drawable->glTexture->sizeChanged = true;
         if (window->drawable->composerTexture != nullptr) window->drawable->composerTexture->sizeChanged = true;
     }
