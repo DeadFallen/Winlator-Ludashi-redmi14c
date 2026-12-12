@@ -32,15 +32,10 @@ void EGLRenderer::createSurface(ANativeWindow *window) {
 
 void EGLRenderer::destroySurface() {
     auto lock = renderLock.lock();
-    ANativeWindow *oldWindow = this->window;
     this->window = nullptr;
     state = State::DESTROY_SURFACE;
     renderLock.notify();
     renderLock.wait(lock, [&]{ return state == State::NONE; });
-    lock.unlock();
-
-    if (oldWindow)
-        ANativeWindow_release(oldWindow);
 }
 
 void EGLRenderer::changeSurface(int width, int height) {
@@ -115,14 +110,6 @@ void EGLRenderer::renderingThreadLoop() {
         
         if (stopped) {
             printf("Stopping renderingThread");
-            if (surface != EGL_NO_SURFACE) {
-                eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-                destroyEGLSurface();
-            }
-            if (window) {
-                ANativeWindow_release(window);
-                window = nullptr;
-            }
             if (attachedEnv) cache->vm->DetachCurrentThread();
             return;
         }
@@ -184,11 +171,7 @@ void EGLRenderer::renderingThreadLoop() {
             printf("Received state DESTROY_SURFACE");
             hasSurface = false;
             surfaceChanged = false;
-            if (surface != EGL_NO_SURFACE) {
-                eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-                destroyEGLSurface();
-            }
-            badSurface = false;
+            badSurface = true;
             renderLock.notify();
         }
             
@@ -363,26 +346,12 @@ void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow
             drawable->glTexture = allocateTexture(drawable->width, drawable->height);
     }    
     else if (drawable->glTexture->sizeChanged) {
-        bool textureUpdated = false;
-        if (drawable->ahb != nullptr) {
-            // Build the replacement first. Keep the previous valid texture if
-            // EGL cannot import the new AHardwareBuffer during a rapid resize.
-            auto replacement = allocateTextureDirect(drawable->ahb);
-            if (replacement) {
-                auto previous = std::move(drawable->glTexture);
-                drawable->glTexture = std::move(replacement);
-                destroyTexture(previous.get());
-                textureUpdated = true;
-            }
-        } else {
+        if (drawable->ahb != nullptr) 
+            reallocateTextureDirect(drawable->glTexture.get(), drawable->ahb);
+        else    
             reallocateTexture(drawable->glTexture.get(), drawable->width, drawable->height);
-            textureUpdated = true;
-        }
-
-        // On failure, leave sizeChanged set and retry on the next frame while
-        // continuing to display the last known-good texture.
-        if (textureUpdated)
-            drawable->glTexture->sizeChanged = false;
+            
+        drawable->glTexture->sizeChanged = false;
     }
         
     if (!drawable->glTexture) return;
@@ -541,19 +510,11 @@ std::unique_ptr<GLTexture> EGLRenderer::allocateTextureDirect(AHardwareBuffer* h
     if (!texture->eglImage) return nullptr;
     
     glGenTextures(1, (GLuint *)&texture->id);
-    if (texture->id == 0) {
-        eglDestroyImageKHR(display, texture->eglImage);
-        texture->eglImage = EGL_NO_IMAGE_KHR;
-        return nullptr;
-    }
-
     glActiveTexture(GL_TEXTURE0);
+
     glBindTexture(GL_TEXTURE_2D, texture->id);
     if (glGetError() != GL_NO_ERROR) {
-        glDeleteTextures(1, (GLuint *)&texture->id);
         eglDestroyImageKHR(display, texture->eglImage);
-        texture->id = 0;
-        texture->eglImage = EGL_NO_IMAGE_KHR;
         return nullptr;
     }
     
@@ -564,11 +525,7 @@ std::unique_ptr<GLTexture> EGLRenderer::allocateTextureDirect(AHardwareBuffer* h
 
     glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, texture->eglImage);
     if (glGetError() != GL_NO_ERROR) {
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glDeleteTextures(1, (GLuint *)&texture->id);
         eglDestroyImageKHR(display, texture->eglImage);
-        texture->id = 0;
-        texture->eglImage = EGL_NO_IMAGE_KHR;
         return nullptr;
     }
 
@@ -605,17 +562,45 @@ void EGLRenderer::reallocateTexture(GLTexture *texture, int width, int height) {
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+void EGLRenderer::reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* hardwareBuffer) {
+    if (!hardwareBuffer || !display) {
+        destroyTexture(texture);
+        return;
+    }
+    
+    const EGLint attribList[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+
+    EGLClientBuffer clientBuffer = eglGetNativeClientBufferANDROID(hardwareBuffer);
+    if (!clientBuffer) {
+        destroyTexture(texture);
+        return;
+    }
+    
+    eglDestroyImageKHR(display, texture->eglImage);
+    
+    texture->eglImage = eglCreateImageKHR(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, clientBuffer, attribList);
+    if (!texture->eglImage) {
+        destroyTexture(texture);
+        return;
+    }
+    
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture->id);
+
+    glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, texture->eglImage);
+    if (glGetError() != GL_NO_ERROR) {
+        destroyTexture(texture);
+        return;
+    }
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 void EGLRenderer::destroyTexture(GLTexture* texture) {
     if (!texture) return;
-
-    if (texture->id != 0) {
-        glDeleteTextures(1, (GLuint *)&texture->id);
-        texture->id = 0;
-    }
-    if (texture->eglImage != EGL_NO_IMAGE_KHR && display != EGL_NO_DISPLAY) {
-        eglDestroyImageKHR(display, texture->eglImage);
-        texture->eglImage = EGL_NO_IMAGE_KHR;
-    }
+    
+    glDeleteTextures(1, (GLuint *)&texture->id);
+    eglDestroyImageKHR(display, texture->eglImage);
 }
 
 void EGLRenderer::updateTextureDrawable(GLTexture *texture, int width, int height, void *data) {
