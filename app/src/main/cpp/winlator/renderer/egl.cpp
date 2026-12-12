@@ -288,6 +288,7 @@ void EGLRenderer::renderWindows() {
 }
 
 void EGLRenderer::renderCursor() {
+    if (!env || !xServer->inputDeviceManager) return;
     jobject pointWindowObj = env->CallObjectMethod(xServer->inputDeviceManager, cache->getPointWindow);
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
@@ -296,16 +297,23 @@ void EGLRenderer::renderCursor() {
     if (pointWindowObj == nullptr) return;
 
     jint id = env->GetIntField(pointWindowObj, cache->windowID);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        env->DeleteLocalRef(pointWindowObj);
+        return;
+    }
     env->DeleteLocalRef(pointWindowObj);
 
     auto pointWindow = windowManager->getWindow(id);
     auto cursor = (pointWindow != nullptr) ? pointWindow->cursor : nullptr;
     auto rootCursor = cursorManager->getRootCursor();
-    int x = std::clamp(cursorManager->pointer.posX.load(std::memory_order_relaxed), 0, windowManager->getRootWindow()->width - 1);
-    int y = std::clamp(cursorManager->pointer.posY.load(std::memory_order_relaxed), 0, windowManager->getRootWindow()->height - 1);
+    auto rootWindow = windowManager->getRootWindow();
+    if (!rootWindow || rootWindow->width <= 0 || rootWindow->height <= 0) return;
+    int x = std::clamp(cursorManager->pointer.posX.load(std::memory_order_relaxed), 0, rootWindow->width - 1);
+    int y = std::clamp(cursorManager->pointer.posY.load(std::memory_order_relaxed), 0, rootWindow->height - 1);
 
     if (cursor != nullptr) {
-        if (cursor->visible.load(std::memory_order_relaxed))
+        if (cursor->visible.load(std::memory_order_relaxed) && cursor->image)
             renderDrawable(cursor->image.get(), x - cursor->hotspotX, y - cursor->hotspotY, false);
     }
     else if (rootCursor != nullptr && rootCursor->image != nullptr) {
