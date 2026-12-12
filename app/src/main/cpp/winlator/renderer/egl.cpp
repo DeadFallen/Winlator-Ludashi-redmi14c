@@ -24,7 +24,12 @@ void EGLRenderer::requestRenderer() {
 
 void EGLRenderer::createSurface(ANativeWindow *window) {
     if (!window) return;
-    if (this->window) destroySurface();
+    bool hasOldWindow = false;
+    {
+        auto lock = renderLock.lock();
+        hasOldWindow = this->window != nullptr;
+    }
+    if (hasOldWindow) destroySurface();
 
     auto lock = renderLock.lock();
     if (stopped) {
@@ -64,20 +69,20 @@ void EGLRenderer::stop() {
     stopped = true;
     renderLock.notify();
     if (renderingThread.joinable() &&
-        renderingThread.get_id() != std::this_thread::get_id()) {
+        renderingThread.get_id() != std::this_thread::get_id())
         renderingThread.join();
-        ANativeWindow *oldWindow = nullptr;
-        {
-            auto lock = renderLock.lock();
-            oldWindow = window;
-            window = nullptr;
-            while (!eventQueue.empty()) eventQueue.pop();
-            requestUpdate = false;
-            state = State::NONE;
-        }
-        if (oldWindow)
-            ANativeWindow_release(oldWindow);
+
+    ANativeWindow *oldWindow = nullptr;
+    {
+        auto lock = renderLock.lock();
+        oldWindow = window;
+        window = nullptr;
+        while (!eventQueue.empty()) eventQueue.pop();
+        requestUpdate = false;
+        state = State::NONE;
     }
+    if (oldWindow)
+        ANativeWindow_release(oldWindow);
 }
 
 void EGLRenderer::pause() {
@@ -133,6 +138,10 @@ void EGLRenderer::renderingThreadLoop() {
             if (surface != EGL_NO_SURFACE) {
                 eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
                 destroyEGLSurface();
+            }
+            if (window) {
+                ANativeWindow_release(window);
+                window = nullptr;
             }
             if (attachedEnv) cache->vm->DetachCurrentThread();
             return;
