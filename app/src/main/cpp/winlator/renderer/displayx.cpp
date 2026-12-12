@@ -841,9 +841,9 @@ void DisplayX::changeGeometry(Window *window, bool resized) {
     if (!window->control)
         return;
     
-    if (resized)
-        pfnASurfaceTransactionSetBuffer(windowTransaction, window->control, nullptr, -1);
-    
+    // Keep the last submitted frame visible while the resized window renders
+    // its next buffer. Clearing it here causes a visible blank/flicker on every
+    // intermediate resize event.
     if (pfnASurfaceTransactionSetPosition) {
         pfnASurfaceTransactionSetPosition(windowTransaction, window->control, window->x, window->y);
     }
