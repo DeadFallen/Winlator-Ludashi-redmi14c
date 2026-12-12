@@ -212,13 +212,16 @@ void EGLRenderer::renderingThreadLoop() {
 }
 
 EGLBoolean EGLRenderer::drawFrame() {
-    if (toggleFullscreen) {
+    if (toggleFullscreen.exchange(false, std::memory_order_relaxed))
         fullscreen = !fullscreen;
-        toggleFullscreen = false;
         viewportNeedsUpdate = true;
     }
         
-    if (viewportNeedsUpdate && magnifierEnabled) {
+    const bool offsetYRelativeToCursor = offsetYRelativeToCursor.load(std::memory_order_relaxed);
+    const bool useMagnifier = magnifierEnabled.load(std::memory_order_relaxed);
+    const float configuredMagnifierZoom = magnifierZoom.load(std::memory_order_relaxed);
+
+    if (viewportNeedsUpdate && useMagnifier) {
         if (fullscreen) {
             glViewport(0, 0, surfaceWidth, surfaceHeight);
         }
@@ -232,18 +235,18 @@ EGLBoolean EGLRenderer::drawFrame() {
     glClear(GL_COLOR_BUFFER_BIT);
         
     const auto pointerPosition = cursorManager->pointer.getPosition();
-    if (magnifierEnabled) {
+    if (useMagnifier) {
         float pointerX = 0;
         float pointerY = 0;
-        float magnifierZoom = !screenOffsetYRelativeToCursor ? this->magnifierZoom : 1.0f;
+        float magnifierZoom = !offsetYRelativeToCursor ? configuredMagnifierZoom : 1.0f;
 
         if (magnifierZoom != 1.0f) {
             pointerX = std::clamp(pointerPosition.first * magnifierZoom - windowManager->getRootWindow()->width * 0.5f, 0.0f, windowManager->getRootWindow()->width * std::abs(1.0f - magnifierZoom));
         }
 
-        if (screenOffsetYRelativeToCursor || magnifierZoom != 1.0f) {
+        if (offsetYRelativeToCursor || magnifierZoom != 1.0f) {
             float scaleY = magnifierZoom != 1.0f ? std::abs(1.0f - magnifierZoom) : 0.5f;
-            float offsetY = windowManager->getRootWindow()->height * (screenOffsetYRelativeToCursor ? 0.25f : 0.5f);
+            float offsetY = windowManager->getRootWindow()->height * (offsetYRelativeToCursor ? 0.25f : 0.5f);
             pointerY = std::clamp(pointerPosition.second * magnifierZoom - offsetY, 0.0f, windowManager->getRootWindow()->height * scaleY);
         }
         
@@ -251,7 +254,7 @@ EGLBoolean EGLRenderer::drawFrame() {
     } else {
         if (!fullscreen) {
             int pointerY = 0;
-            if (screenOffsetYRelativeToCursor) {
+            if (offsetYRelativeToCursor) {
                 uint16_t halfScreenHeight = (uint16_t)(windowManager->getRootWindow()->height / 2);
                 pointerY = std::clamp<int>(pointerPosition.second - halfScreenHeight / 2, 0, halfScreenHeight);
             }
