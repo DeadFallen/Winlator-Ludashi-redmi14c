@@ -742,6 +742,11 @@ void DisplayX::createWindowControl(Window *window) {
     pfnASurfaceTransactionApply(windowTransaction);
 }
 
+void DisplayX::createWindowControlOnWorker(Window *window) {
+    createWindowControlLocked(window);
+    pfnASurfaceTransactionApply(windowTransaction);
+}
+
 void DisplayX::createWindowControlLocked(Window *window) {
     if (!window->parent || !window->inputOutput || !window->parent->control || window->control)
         return;
