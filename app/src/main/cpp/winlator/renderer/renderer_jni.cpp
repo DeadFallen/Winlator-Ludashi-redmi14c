@@ -5,7 +5,6 @@
 #include <memory>
 #include <limits>
 #include <mutex>
-#include <vector>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -27,15 +26,17 @@ bool nativeStarted = false;
 
 struct LocalRefScope {
     JNIEnv *env;
-    std::vector<jobject> refs;
+    jobject refs[3]{};
+    size_t count{0};
 
     explicit LocalRefScope(JNIEnv *env) : env(env) {}
     jobject add(jobject ref) {
-        if (ref) refs.push_back(ref);
+        if (ref && count < 3) refs[count++] = ref;
         return ref;
     }
     ~LocalRefScope() {
-        for (jobject ref : refs) env->DeleteLocalRef(ref);
+        for (size_t i = 0; i < count; ++i)
+            env->DeleteLocalRef(refs[i]);
     }
 };
 }
@@ -81,6 +82,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
 
     const char *p = env->GetStringUTFChars(displayDriver, nullptr);
     if (!p) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
         env->DeleteLocalRef(displayDriver);
         return;
     }
@@ -146,7 +148,6 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     }
     rootWindow->attributes = env->NewGlobalRef(attributes);
     rootWindow->windowObj = env->NewGlobalRef(rootWindowObj);
-    env->DeleteLocalRef(rootWindowObj);
     env->DeleteLocalRef(attributes);
     if (env->ExceptionCheck() || !rootWindow->attributes || !rootWindow->windowObj) {
         if (env->ExceptionCheck()) env->ExceptionClear();
