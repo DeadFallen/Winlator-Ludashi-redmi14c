@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -16,13 +17,13 @@ struct Cursor {
     std::unique_ptr<struct Drawable> image;
     int hotspotX;
     int hotspotY;
-    bool visible;
+    std::atomic_bool visible{false};
     jobject cursorObj{nullptr};
 };
 
 struct Pointer {
-    int posX;
-    int posY;
+    std::atomic<int> posX{0};
+    std::atomic<int> posY{0};
 };
 
 struct CursorLock {
