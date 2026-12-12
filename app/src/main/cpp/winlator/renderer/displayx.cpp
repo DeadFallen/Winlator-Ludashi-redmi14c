@@ -642,7 +642,6 @@ void DisplayX::stop() {
 
     // All DisplayX worker threads are stopped; release SurfaceControls and
     // composer resources while their transactions are still valid.
-    ANativeWindow *windowToRelease = native_window;
     auto rootWindow = windowManager->getRootWindow();
     if (rootWindow) {
         destroyRootWindowControl();
@@ -651,9 +650,6 @@ void DisplayX::stop() {
     destroyRootCursorControl();
     if (windowTransaction) pfnASurfaceTransactionApply(windowTransaction);
     if (cursorTransaction) pfnASurfaceTransactionApply(cursorTransaction);
-    native_window = nullptr;
-    if (windowToRelease)
-        ANativeWindow_release(windowToRelease);
 
     pfnASurfaceTransactionDelete(windowTransaction);
     pfnASurfaceTransactionDelete(cursorTransaction);
@@ -694,15 +690,10 @@ void DisplayX::changeSurface(int width, int height) {
 
 void DisplayX::destroySurface() {
     auto lock = windowLock.lock();
-    ANativeWindow *oldWindow = this->native_window;
     this->native_window = nullptr;
     state = State::DESTROY_SURFACE;
     windowLock.notify();
     windowLock.wait(lock, [&]{ return state == State::NONE; });
-    lock.unlock();
-
-    if (oldWindow)
-        ANativeWindow_release(oldWindow);
 }
 
 void DisplayX::queueWindowEvent(std::function<void()> func) {
@@ -846,13 +837,13 @@ void DisplayX::unmapWindow(Window *window) {
     pfnASurfaceTransactionSetVisibility(windowTransaction, window->control, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
 }
 
-void DisplayX::changeGeometry(Window *window, bool /*resized*/) {
+void DisplayX::changeGeometry(Window *window, bool resized) {
     if (!window->control)
         return;
     
-    // Keep the last submitted frame visible while the resized window renders
-    // its next buffer. Clearing it here causes a visible blank/flicker on every
-    // intermediate resize event.
+    if (resized)
+        pfnASurfaceTransactionSetBuffer(windowTransaction, window->control, nullptr, -1);
+    
     if (pfnASurfaceTransactionSetPosition) {
         pfnASurfaceTransactionSetPosition(windowTransaction, window->control, window->x, window->y);
     }
