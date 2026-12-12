@@ -96,16 +96,16 @@ class DisplayX {
         struct OnCompleteContext {
             std::vector<std::unique_ptr<PresentRequest>> requests;
         };
-        JNIEnv *env;
-        int surfaceWidth;
-        int surfaceHeight;
-        AChoreographer *choreographer;
+        JNIEnv *env{nullptr};
+        int surfaceWidth{0};
+        int surfaceHeight{0};
+        AChoreographer *choreographer{nullptr};
         ViewTransformation viewTransformation;
-        ANativeWindow *native_window;
+        ANativeWindow *native_window{nullptr};
         APerformanceHintManager *performanceHintManager = nullptr;
         APerformanceHintSession *performanceHintSession = nullptr;
-        ASurfaceTransaction *windowTransaction;
-        ASurfaceTransaction *cursorTransaction;
+        ASurfaceTransaction *windowTransaction{nullptr};
+        ASurfaceTransaction *cursorTransaction{nullptr};
 
         DisplayXLock windowLock;
         std::queue<std::function<void()>> windowQueue;
@@ -166,7 +166,7 @@ class DisplayX {
         
         std::atomic_bool cursorVisible{false};
         
-        void start();
+        bool start();
         void createSurface(ANativeWindow *window);
         void changeSurface(int width, int height);
         void destroySurface();
