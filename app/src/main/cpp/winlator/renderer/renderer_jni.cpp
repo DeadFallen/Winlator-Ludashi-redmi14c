@@ -805,7 +805,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeReparentWindow(JNIEnv *env, jobj
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeToggleFullscreen(JNIEnv *env, jobject thiz) {
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([] { displayX.toggleFullscreen(); });
+        // Queued window events execute while windowLock is already held.
+        displayX.queueWindowEvent([] { displayX.toggleFullscreenOnWorker(); });
     } else {
         renderer.toggleFullscreen.store(true, std::memory_order_relaxed);
         renderer.requestRenderer();
@@ -844,20 +845,34 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetMagnifierZoom(JNIEnv *env, jo
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeSetUnviewableWMClass(JNIEnv *env, jobject thiz, jstring unviewableWMName) {
+    if (!unviewableWMName) return;
     const char *chars = env->GetStringUTFChars(unviewableWMName, nullptr);
+    if (!chars) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
     std::string str(chars);
     env->ReleaseStringUTFChars(unviewableWMName, chars);
-    windowManager.setUnviewableWMClass(str);
+    windowManager.setUnviewableWMClass(std::move(str));
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeSetWindowClassName(JNIEnv *env, jobject thiz, jint id, jstring className) {
+    if (!className) return;
     uint64_t windowGeneration = 0;
     jobject attributes = windowManager.getWindowAttributesLocal(env, id, &windowGeneration);
-    if (!attributes) return;
+    if (!attributes || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (attributes) env->DeleteLocalRef(attributes);
+        return;
+    }
 
     const char *chars = env->GetStringUTFChars(className, nullptr);
-    if (!chars) { env->DeleteLocalRef(attributes); return; }
+    if (!chars || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(attributes);
+        return;
+    }
     std::string value(chars);
     env->ReleaseStringUTFChars(className, chars);
     const jboolean enabled = env->CallBooleanMethod(attributes, cache.windowAttributesIsEnabled);
