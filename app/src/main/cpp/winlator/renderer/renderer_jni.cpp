@@ -461,10 +461,10 @@ Java_com_winlator_cmod_widget_XServerView_nativeChangeWindowZOrder(JNIEnv *env, 
     const uint64_t windowGeneration = window->generation;
     const uint64_t siblingGeneration = sibling ? sibling->generation : 0;
     if (!xserver.isDisplayX()) {
-        renderer.queueEvent([stackMode, id, siblingId, windowGeneration, siblingGeneration] { auto current = windowManager.getWindow(id); auto currentSibling = windowManager.getWindow(siblingId); if (current && current->generation == windowGeneration && (!currentSibling || currentSibling->generation == siblingGeneration)) { windowManager.changeZOrder(stackMode, current, currentSibling); renderer.updateScene(); } });
+        renderer.queueEvent([stackMode, id, siblingId, windowGeneration, siblingGeneration] { auto current = windowManager.getWindow(id); auto currentSibling = windowManager.getWindow(siblingId); if (current && current->generation == windowGeneration && ((siblingGeneration == 0 && !currentSibling) || (currentSibling && currentSibling->generation == siblingGeneration))) { windowManager.changeZOrder(stackMode, current, currentSibling); renderer.updateScene(); } });
         renderer.requestRenderer();
     } else {
-        displayX.queueWindowEvent([stackMode, id, siblingId, windowGeneration, siblingGeneration] { auto current = windowManager.getWindow(id); auto currentSibling = windowManager.getWindow(siblingId); if (current && current->generation == windowGeneration && (!currentSibling || currentSibling->generation == siblingGeneration)) { windowManager.changeZOrder(stackMode, current, currentSibling); displayX.changeZOrder(current); } });
+        displayX.queueWindowEvent([stackMode, id, siblingId, windowGeneration, siblingGeneration] { auto current = windowManager.getWindow(id); auto currentSibling = windowManager.getWindow(siblingId); if (current && current->generation == windowGeneration && ((siblingGeneration == 0 && !currentSibling) || (currentSibling && currentSibling->generation == siblingGeneration))) { windowManager.changeZOrder(stackMode, current, currentSibling); displayX.changeZOrder(current); } });
     }
 }
 
