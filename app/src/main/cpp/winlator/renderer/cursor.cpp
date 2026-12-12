@@ -45,11 +45,14 @@ void CursorManager::removeCursor(JNIEnv *env, Cursor *cursor) {
     }
 }
 
-bool CursorManager::markCursorForRemoval(int id) {
+uint64_t CursorManager::markCursorForRemoval(int id) {
     auto lock = cursorLock.lock();
-    if (cursors.find(id) == cursors.end())
-        return false;
-    return pendingRemoval.insert(id).second;
+    auto it = cursors.find(id);
+    if (it == cursors.end() || !it->second)
+        return 0;
+    if (!pendingRemoval.insert(id).second)
+        return 0;
+    return it->second->generation;
 }
 
 uint64_t CursorManager::setCursorVisible(int id, bool visible) {
