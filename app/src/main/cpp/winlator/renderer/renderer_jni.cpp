@@ -372,7 +372,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateCursor(JNIEnv *env, jobjec
     cursor->image = std::move(drawable);
     cursor->hotspotX = env->GetIntField(cursorObj, cache.cursorHotspotX);
     cursor->hotspotY = env->GetIntField(cursorObj, cache.cursorHotspotY);
-    cursor->visible = env->CallBooleanMethod(cursorObj, cache.cursorIsVisible);
+    cursor->visible.store(env->CallBooleanMethod(cursorObj, cache.cursorIsVisible), std::memory_order_relaxed);
     cursor->cursorObj = env->NewGlobalRef(cursorObj);
    
     cursorManager.addCursor(cursor->id, std::move(cursor));
@@ -449,7 +449,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject 
     auto cursor = cursorManager.getCursor(cursorId);
     if (!cursor) return;
       
-    cursor->visible = visible;
+    cursor->visible.store(visible, std::memory_order_relaxed);
     
     window->cursor = cursor;
     for (auto &child : window->children)
@@ -463,8 +463,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject 
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativePointerMove(jint posX, jint posY) {
-    cursorManager.pointer.posX = posX;
-    cursorManager.pointer.posY = posY;
+    cursorManager.pointer.posX.store(posX, std::memory_order_relaxed);
+    cursorManager.pointer.posY.store(posY, std::memory_order_relaxed);
     
     if (!xserver.isDisplayX())
         renderer.requestRenderer();
@@ -586,8 +586,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeToggleFullscreen(JNIEnv *env, jo
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeSetCursorVisible(JNIEnv *env, jobject thiz, jboolean visible) {
-    renderer.cursorVisible = visible;
-    displayX.cursorVisible = visible;
+    renderer.cursorVisible.store(visible, std::memory_order_relaxed);
+    displayX.cursorVisible.store(visible, std::memory_order_relaxed);
     
     if (xserver.isDisplayX())
         displayX.queueCursorEvent([] { displayX.showCursor(); });
