@@ -526,8 +526,9 @@ void DisplayX::cursorThreadLoop() {
             auto rootCursor = cursorManager->getRootCursor();
             auto rootWindow = windowManager->getRootWindow();
             if (!rootWindow || rootWindow->width <= 0 || rootWindow->height <= 0) continue;
-            int x = std::clamp(cursorManager->pointer.posX.load(std::memory_order_relaxed), 0, rootWindow->width - 1);
-            int y = std::clamp(cursorManager->pointer.posY.load(std::memory_order_relaxed), 0, rootWindow->height - 1);
+            const auto pointerPosition = cursorManager->pointer.getPosition();
+            int x = std::clamp(pointerPosition.first, 0, rootWindow->width - 1);
+            int y = std::clamp(pointerPosition.second, 0, rootWindow->height - 1);
 
             const bool hasCursorImage = cursor && cursor->image;
             const bool hasRootCursorImage = rootCursor && rootCursor->image;
