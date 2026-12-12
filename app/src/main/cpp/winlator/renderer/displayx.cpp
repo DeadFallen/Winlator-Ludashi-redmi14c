@@ -382,6 +382,7 @@ void DisplayX::windowThreadLoop() {
         bool changed = currState != State::NONE;
         if (hasSurface && surfaceChanged && !paused && !windowQueue.empty()) {
             auto func = std::move(windowQueue.front()); windowQueue.pop();
+            // Queued window events run under windowLock; use OnWorker methods to avoid re-locking it.
             func(); changed = true;
         }
         const bool paced = presentRR && !presentRequests.hasFifo();
