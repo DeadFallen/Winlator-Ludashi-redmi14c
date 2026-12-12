@@ -286,16 +286,31 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobjec
     
     env->DeleteLocalRef(attributes);
     
-    if (parentId > -1) {
-        auto parent = windowManager.getWindow(parentId);
-        window->parent = parent;
-        parent->children.push_back(window.get());
+    const int windowId = window->id;
+    auto pendingWindow = std::make_shared<std::unique_ptr<Window>>(std::move(window));
+    auto addWindow = [pendingWindow, parentId](bool useDisplayX) {
+        auto parent = parentId > -1 ? windowManager.getWindow(parentId) : nullptr;
+        if (parentId > -1 && !parent) return;
+
+        Window* current = pendingWindow->get();
+        if (!current) return;
+        current->parent = parent;
+        if (parent) parent->children.push_back(current);
+
+        const int id = current->id;
+        windowManager.addWindow(id, std::move(*pendingWindow));
+        if (useDisplayX)
+            displayX.createWindowControlOnWorker(current);
+        else
+            renderer.updateScene();
+    };
+
+    if (xserver.isDisplayX()) {
+        displayX.queueWindowEvent([addWindow] { addWindow(true); });
+    } else {
+        renderer.queueEvent([addWindow] { addWindow(false); });
+        renderer.requestRenderer();
     }
-    
-    if (xserver.isDisplayX())
-        displayX.createWindowControl(window.get());
-    
-    windowManager.addWindow(window->id, std::move(window));
 }
 
 extern "C" JNIEXPORT void JNICALL
