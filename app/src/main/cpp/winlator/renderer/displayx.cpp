@@ -417,7 +417,9 @@ void DisplayX::windowThreadLoop() {
         } else if (performanceHintSession) {
             pfnAPerformanceHintCloseSession(performanceHintSession); performanceHintSession = nullptr;
         }
-        auto complete = std::make_unique<OnCompleteContext>();
+        // Allocate callback state only for frames that actually contain
+        // client swapchain presents; ordinary window updates need no heap object.
+        std::unique_ptr<OnCompleteContext> complete;
         while (!requests.empty()) {
             auto request = std::move(requests.front()); requests.pop_front();
             auto* window = request->window;
@@ -453,9 +455,13 @@ void DisplayX::windowThreadLoop() {
                     }
                 }
             }
-            if (drawable->isDisplayX && request->clientFd >= 0) complete->requests.push_back(std::move(request));
+            if (drawable->isDisplayX && request->clientFd >= 0) {
+                if (!complete) complete = std::make_unique<OnCompleteContext>();
+                complete->requests.push_back(std::move(request));
+            }
         }
-        if (!complete->requests.empty()) pfnASurfaceTransactionSetOnComplete(windowTransaction, complete.release(), DisplayX::onCompleteCallback);
+        if (complete && !complete->requests.empty())
+            pfnASurfaceTransactionSetOnComplete(windowTransaction, complete.release(), DisplayX::onCompleteCallback);
         pfnASurfaceTransactionApply(windowTransaction);
         const int64_t work = getCurrentTimeNanos() - workStart;
         lock.unlock();
