@@ -44,9 +44,12 @@ void WindowManager::changeZOrder(int stackMode, Window *window, Window *sibling)
     }    
 }
 
-void WindowManager::addWindow(int id, std::unique_ptr<struct Window> window) {
+bool WindowManager::addWindow(int id, std::unique_ptr<struct Window> window) {
+    if (!window) return false;
     auto lock = windowLock.lock();
-    this->windows[id] = std::move(window);
+    if (windows.find(id) != windows.end()) return false;
+    windows.emplace(id, std::move(window));
+    return true;
 }
 
 Window* WindowManager::getWindow(int id) {
