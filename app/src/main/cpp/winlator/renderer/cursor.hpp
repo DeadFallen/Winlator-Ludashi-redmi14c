@@ -55,7 +55,7 @@ class CursorManager {
         
     public: 
         ~CursorManager();
-        Pointer pointer{0, 0};
+        Pointer pointer{};
         ASurfaceControl *control;
         CursorLock cursorLock;
         
