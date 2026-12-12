@@ -461,8 +461,18 @@ Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject 
     
     if (!xserver.isDisplayX())    
         renderer.requestRenderer();
-    else
-        displayX.queueCursorEvent([window] { displayX.updateCursor(window->cursor); });
+    else {
+        const uint64_t windowGeneration = window->generation;
+        const Cursor* expectedCursor = cursor;
+        displayX.queueCursorEvent([windowId, windowGeneration, cursorId, expectedCursor] {
+            auto currentWindow = windowManager.getWindow(windowId);
+            auto currentCursor = cursorManager.getCursor(cursorId);
+            if (currentWindow && currentWindow->generation == windowGeneration && currentCursor == expectedCursor) {
+                currentWindow->cursor = currentCursor;
+                displayX.updateCursor(currentCursor);
+            }
+        });
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -799,13 +809,15 @@ Java_com_winlator_cmod_widget_XServerView_criticalCompositeRedirect(jint srcDraw
             zOrderChanged = true;
         }    
         
+        const int siblingId = sibling->id;
+        const uint64_t siblingGeneration = sibling->generation;
         if (xserver.isDisplayX()) {
-            if (positionChanged) displayX.queueWindowEvent([sibling] { displayX.changeGeometry(sibling, false); });
-            if (zOrderChanged) displayX.queueWindowEvent([sibling] { displayX.changeZOrder(sibling); });
+            if (positionChanged) displayX.queueWindowEvent([siblingId, siblingGeneration] { auto current = windowManager.getWindow(siblingId); if (current && current->generation == siblingGeneration) displayX.changeGeometry(current, false); });
+            if (zOrderChanged) displayX.queueWindowEvent([siblingId, siblingGeneration] { auto current = windowManager.getWindow(siblingId); if (current && current->generation == siblingGeneration) displayX.changeZOrder(current); });
         }     
         else {
             if (positionChanged || zOrderChanged)  {
-                renderer.queueEvent([sibling]{ renderer.updateWindowPosition(sibling); });
+                renderer.queueEvent([siblingId, siblingGeneration]{ auto current = windowManager.getWindow(siblingId); if (current && current->generation == siblingGeneration) renderer.updateWindowPosition(current); });
                 renderer.queueEvent([]{ renderer.updateScene(); });
             }    
         }
