@@ -135,6 +135,7 @@ class WindowManager {
         WindowManager() {}
         void changeZOrder(int stackMode, Window *window, Window *sibling);
         void disableAllDescendants(Window *window);
+        // Raw Window pointers are consumed on the serialized renderer worker; JNI uses locked snapshots.
         Window *getWindow(int id);
         uint64_t getWindowGeneration(int id);
         jobject getWindowObjectLocal(JNIEnv *env, int id, uint64_t *generation, bool *inputOutput);
