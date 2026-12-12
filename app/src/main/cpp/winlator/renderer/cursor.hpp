@@ -21,6 +21,7 @@ struct Cursor {
     jobject cursorObj{nullptr};
 };
 
+// Pointer coordinates are written by JNI and sampled by renderer threads.
 struct Pointer {
     std::atomic<int> posX{0};
     std::atomic<int> posY{0};
