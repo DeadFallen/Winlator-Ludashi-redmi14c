@@ -69,7 +69,9 @@ void EGLRenderer::stop() {
     stopped = true;
     renderLock.notify();
     if (renderingThread.joinable() &&
-        renderingThread.get_id() != std::this_thread::get_id())
+        renderingThread.get_id() == std::this_thread::get_id())
+        return;
+    if (renderingThread.joinable())
         renderingThread.join();
 
     ANativeWindow *oldWindow = nullptr;
