@@ -110,11 +110,20 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     rootWindow->surface = nullptr;
     
     jobject attributes = env->GetObjectField(rootWindowObj, cache.windowAttributes);
+    if (env->ExceptionCheck() || !attributes) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (attributes) env->DeleteLocalRef(attributes);
+        env->DeleteLocalRef(rootWindowObj);
+        return;
+    }
     rootWindow->attributes = env->NewGlobalRef(attributes);
     rootWindow->windowObj = env->NewGlobalRef(rootWindowObj);
-    
     env->DeleteLocalRef(rootWindowObj);
     env->DeleteLocalRef(attributes);
+    if (env->ExceptionCheck() || !rootWindow->attributes || !rootWindow->windowObj) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
     
     jclass contextClass = env->GetObjectClass(context);
     if (!contextClass) return;
