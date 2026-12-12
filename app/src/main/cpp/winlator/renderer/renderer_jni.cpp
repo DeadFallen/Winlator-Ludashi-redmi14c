@@ -461,31 +461,32 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject thiz, jint windowId, jint cursorId, jboolean visible) {
     const uint64_t windowGeneration = windowManager.getWindowGeneration(windowId);
-    auto cursor = cursorManager.getCursor(cursorId);
-    if (!windowGeneration || !cursor) return;
+    const uint64_t cursorGeneration = cursorManager.setCursorVisible(cursorId, visible);
+    if (!windowGeneration || !cursorGeneration) return;
 
-    const Cursor* expectedCursor = cursor;
-    cursor->visible.store(visible, std::memory_order_relaxed);
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([windowId, windowGeneration, cursorId, expectedCursor] {
+        displayX.queueWindowEvent([windowId, windowGeneration, cursorId, cursorGeneration] {
             auto currentWindow = windowManager.getWindow(windowId);
             auto currentCursor = cursorManager.getCursor(cursorId);
-            if (!currentWindow || currentWindow->generation != windowGeneration || currentCursor != expectedCursor)
+            if (!currentWindow || currentWindow->generation != windowGeneration ||
+                !currentCursor || currentCursor->generation != cursorGeneration)
                 return;
             currentWindow->cursor = currentCursor;
             for (auto* child : currentWindow->children) child->cursor = currentCursor;
-            displayX.queueCursorEvent([windowId, windowGeneration, cursorId, expectedCursor] {
+            displayX.queueCursorEvent([windowId, windowGeneration, cursorId, cursorGeneration] {
                 auto targetWindow = windowManager.getWindow(windowId);
                 auto targetCursor = cursorManager.getCursor(cursorId);
-                if (targetWindow && targetWindow->generation == windowGeneration && targetCursor == expectedCursor)
+                if (targetWindow && targetWindow->generation == windowGeneration &&
+                    targetCursor && targetCursor->generation == cursorGeneration)
                     displayX.updateCursor(targetCursor);
             });
         });
     } else {
-        renderer.queueEvent([windowId, windowGeneration, cursorId, expectedCursor] {
+        renderer.queueEvent([windowId, windowGeneration, cursorId, cursorGeneration] {
             auto currentWindow = windowManager.getWindow(windowId);
             auto currentCursor = cursorManager.getCursor(cursorId);
-            if (!currentWindow || currentWindow->generation != windowGeneration || currentCursor != expectedCursor)
+            if (!currentWindow || currentWindow->generation != windowGeneration ||
+                !currentCursor || currentCursor->generation != cursorGeneration)
                 return;
             currentWindow->cursor = currentCursor;
             for (auto* child : currentWindow->children) child->cursor = currentCursor;
