@@ -77,7 +77,8 @@ void EGLRenderer::renderingThreadLoop() {
     int w = 0;
     int h = 0;
     
-    this->env = cache->getEnv();
+    bool attachedEnv = false;
+    this->env = cache->getEnv(&attachedEnv);
     
     while (true) {
         std::function<void()> func = nullptr;
@@ -98,7 +99,7 @@ void EGLRenderer::renderingThreadLoop() {
         
         if (stopped) {
             printf("Stopping renderingThread");
-            cache->detachEnv(env);
+            if (attachedEnv) cache->vm->DetachCurrentThread();
             return;
         }
         
