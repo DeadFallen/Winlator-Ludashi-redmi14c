@@ -846,7 +846,7 @@ void DisplayX::unmapWindow(Window *window) {
     pfnASurfaceTransactionSetVisibility(windowTransaction, window->control, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
 }
 
-void DisplayX::changeGeometry(Window *window, bool resized) {
+void DisplayX::changeGeometry(Window *window, bool /*resized*/) {
     if (!window->control)
         return;
     
