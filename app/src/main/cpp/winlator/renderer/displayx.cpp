@@ -304,8 +304,13 @@ void DisplayX::networkThreadLoop() {
                 pending->hdr = swapchain->hdr; pending->hasHdr = swapchain->hasHdr;
                 presentRequests.push(std::move(pending), swapchain->presentMode != VK_PRESENT_MODE_FIFO_KHR);
                 if (networkEnv && xServer->xserverDisplayActivity &&
-                    xServer->isShowFPS.load(std::memory_order_relaxed))
+                    xServer->isShowFPS.load(std::memory_order_relaxed)) {
                     networkEnv->CallVoidMethod(xServer->xserverDisplayActivity, cache->updateFrameRating, window->windowObj);
+                    if (networkEnv->ExceptionCheck()) {
+                        // Do not leave a pending Java exception on the long-lived network thread.
+                        networkEnv->ExceptionClear();
+                    }
+                }
                 if (!presentRR || swapchain->presentMode == 2) windowLock.notify();
                 break;
             }
