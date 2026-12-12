@@ -493,10 +493,7 @@ void DisplayX::cursorThreadLoop() {
             cursorQueue.pop();
         }
 
-        if (cursorUpdate) {
-            updateCursor = true;
-            cursorUpdate = false;
-        }
+        updateCursor = cursorUpdate.exchange(false, std::memory_order_relaxed);
 
         lock.unlock();
         auto windows = windowLock.lock();
@@ -743,10 +740,12 @@ void DisplayX::queueCursorEvent(std::function<void()> func) {
 }
 
 void DisplayX::requestCursorUpdate() {
-    if (!cursorVisible.load(std::memory_order_relaxed))
+    auto lock = cursorLock.lock();
+    if (stopped || !cursorVisible.load(std::memory_order_relaxed))
         return;
 
-    this->cursorUpdate = true;
+    cursorUpdate.store(true, std::memory_order_relaxed);
+    cursorLock.notify();
 }
 
 void DisplayX::createWindowControl(Window *window) {
