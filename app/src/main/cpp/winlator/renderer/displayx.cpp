@@ -168,10 +168,10 @@ void DisplayX::networkThreadLoop() {
     memcpy(address.sun_path + 1, "displayx", 8);
     const socklen_t addressLength = offsetof(sockaddr_un, sun_path) + 1 + 8;
     if (bind(serverFd, reinterpret_cast<sockaddr*>(&address), addressLength) < 0 || listen(serverFd, 8) < 0) {
-        close(serverFd); return;
+        close(serverFd); serverFd = -1; return;
     }
     epollFd = epoll_create1(EPOLL_CLOEXEC);
-    if (epollFd < 0) { close(serverFd); return; }
+    if (epollFd < 0) { close(serverFd); serverFd = -1; return; }
     epoll_event listener{}; listener.data.fd = serverFd; listener.events = EPOLLIN;
     epoll_ctl(epollFd, EPOLL_CTL_ADD, serverFd, &listener);
 
@@ -209,7 +209,7 @@ void DisplayX::networkThreadLoop() {
     epoll_ctl(epollFd, EPOLL_CTL_ADD, stopFd, &stopEvent);
     std::array<epoll_event, 64> events{};
     while (!stopped) {
-        const int count = epoll_wait(epollFd, events.data(), events.size(), -1);
+        const int count = epoll_wait(epollFd, events.data(), events.size(), stopFd >= 0 ? -1 : 100);
         if (count < 0) { if (errno == EINTR) continue; break; }
         if (stopped) break;
         for (int i = 0; i < count; ++i) {
@@ -560,6 +560,9 @@ void DisplayX::cursorThreadLoop() {
 
 void DisplayX::start() {
     stopped = false; paused = false; hasSurface = false; surfaceChanged = false;
+    cursorUpdate = false;
+    requestUpdate = false;
+    vsyncId = -1;
     state = State::NONE;
     void* handle = dlopen("libandroid.so", RTLD_NOW);
     int res;
