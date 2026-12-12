@@ -203,7 +203,8 @@ void DisplayX::networkThreadLoop() {
         peers.erase(peer);
     };
 
-    JNIEnv* networkEnv = cache->getEnv();
+    bool networkEnvAttached = false;
+    JNIEnv* networkEnv = cache->getEnv(&networkEnvAttached);
     epoll_event stopEvent{}; stopEvent.data.fd = stopFd; stopEvent.events = EPOLLIN;
     epoll_ctl(epollFd, EPOLL_CTL_ADD, stopFd, &stopEvent);
     std::array<epoll_event, 64> events{};
@@ -343,7 +344,8 @@ void DisplayX::networkThreadLoop() {
         for (auto& entry : swapchains) releaseSwapchain(*entry.second);
         swapchains.clear(); peers.clear();
     }
-    close(epollFd); close(serverFd); epollFd = serverFd = -1; cache->detachEnv(networkEnv);
+    close(epollFd); close(serverFd); epollFd = serverFd = -1;
+    if (networkEnvAttached) cache->vm->DetachCurrentThread();
 }
 
 
@@ -465,7 +467,8 @@ void DisplayX::onCompleteCallback(void *context, ASurfaceTransactionStats *) {
 }
 
 void DisplayX::cursorThreadLoop() {
-    JNIEnv* env = cache->getEnv();
+    bool envAttached = false;
+    JNIEnv* env = cache->getEnv(&envAttached);
     
     while(true) {
         std::function<void()> func = nullptr;
@@ -479,7 +482,7 @@ void DisplayX::cursorThreadLoop() {
         
         if (stopped) {
             printf("Stopping cursorThread");
-            cache->detachEnv(env);
+            if (envAttached) cache->vm->DetachCurrentThread();
             break;
         }
         
@@ -506,21 +509,34 @@ void DisplayX::cursorThreadLoop() {
         if (!cursorManager->control) continue;
         if (func) func();
         if (updateCursor) {
-            jobject pointWindowObj = env->CallObjectMethod(xServer->inputDeviceManager, cache->getPointWindow);
-            jint id = env->GetIntField(pointWindowObj, cache->windowID);
-            env->DeleteLocalRef(pointWindowObj);
-            auto pointWindow = windowManager->getWindow(id);
-            auto cursor = (pointWindow != nullptr) ? pointWindow->cursor : nullptr;
+            Window* pointWindow = nullptr;
+            if (env && xServer->inputDeviceManager) {
+                jobject pointWindowObj = env->CallObjectMethod(xServer->inputDeviceManager, cache->getPointWindow);
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                } else if (pointWindowObj) {
+                    jint id = env->GetIntField(pointWindowObj, cache->windowID);
+                    if (env->ExceptionCheck()) env->ExceptionClear();
+                    else pointWindow = windowManager->getWindow(id);
+                    env->DeleteLocalRef(pointWindowObj);
+                }
+            }
+            auto cursor = pointWindow ? pointWindow->cursor : nullptr;
             auto rootCursor = cursorManager->getRootCursor();
-            int x = std::clamp(cursorManager->pointer.posX.load(std::memory_order_relaxed), 0, windowManager->getRootWindow()->width - 1);
-            int y = std::clamp(cursorManager->pointer.posY.load(std::memory_order_relaxed), 0, windowManager->getRootWindow()->height - 1);
+            auto rootWindow = windowManager->getRootWindow();
+            if (!rootWindow || rootWindow->width <= 0 || rootWindow->height <= 0) continue;
+            int x = std::clamp(cursorManager->pointer.posX.load(std::memory_order_relaxed), 0, rootWindow->width - 1);
+            int y = std::clamp(cursorManager->pointer.posY.load(std::memory_order_relaxed), 0, rootWindow->height - 1);
 
-            if (cursorVisible.load(std::memory_order_relaxed) || (cursor && cursor->visible.load(std::memory_order_relaxed))) {
+            const bool hasCursorImage = cursor && cursor->image;
+            const bool hasRootCursorImage = rootCursor && rootCursor->image;
+            if ((cursorVisible.load(std::memory_order_relaxed) || (cursor && cursor->visible.load(std::memory_order_relaxed))) &&
+                (hasCursorImage || hasRootCursorImage)) {
                 if (pfnASurfaceTransactionSetPosition) {
                     pfnASurfaceTransactionSetPosition(cursorTransaction, cursorManager->control, x, y);
                 }
                 else {
-                    auto& cursorImage = (cursor != nullptr) ? cursor->image : rootCursor->image;
+                    auto& cursorImage = hasCursorImage ? cursor->image : rootCursor->image;
                     ARect src{};
                     ARect dst = {
                         .left = x,
