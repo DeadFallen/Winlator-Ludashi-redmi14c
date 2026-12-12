@@ -79,6 +79,10 @@ void EGLRenderer::renderingThreadLoop() {
     
     bool attachedEnv = false;
     this->env = cache->getEnv(&attachedEnv);
+    if (!this->env) {
+        printf("Failed to attach rendering thread to JVM");
+        return;
+    }
     
     while (true) {
         std::function<void()> func = nullptr;
