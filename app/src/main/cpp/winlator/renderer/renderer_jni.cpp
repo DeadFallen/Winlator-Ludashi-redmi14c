@@ -978,15 +978,23 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetWindowClassName(JNIEnv *env, 
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeCreateSurface(JNIEnv *env, jobject thiz, jobject surface) {
+    std::lock_guard<std::mutex> lifecycleLock(nativeLifecycleMutex);
+    if (!nativeStarted || !surface) return;
+
     ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
+    if (!window) return;
+
     if (xserver.isDisplayX())
         displayX.createSurface(window);
-    else      
+    else
         renderer.createSurface(window);
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeDestroySurface(JNIEnv *env, jobject thiz) {
+    std::lock_guard<std::mutex> lifecycleLock(nativeLifecycleMutex);
+    if (!nativeStarted) return;
+
     if (xserver.isDisplayX())
         displayX.destroySurface();
     else     
@@ -995,6 +1003,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeDestroySurface(JNIEnv *env, jobj
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeChangeSurface(JNIEnv *env, jobject thiz, jint width, jint height) {
+    std::lock_guard<std::mutex> lifecycleLock(nativeLifecycleMutex);
+    if (!nativeStarted) return;
+
     if (xserver.isDisplayX())
         displayX.changeSurface(width, height);
     else    
@@ -1003,6 +1014,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeChangeSurface(JNIEnv *env, jobje
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativePause(JNIEnv *env, jobject thiz) {
+    std::lock_guard<std::mutex> lifecycleLock(nativeLifecycleMutex);
+    if (!nativeStarted) return;
+
     if (xserver.isDisplayX())
         displayX.pause();
     else
@@ -1011,6 +1025,9 @@ Java_com_winlator_cmod_widget_XServerView_nativePause(JNIEnv *env, jobject thiz)
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeResume(JNIEnv *env, jobject thiz) {
+    std::lock_guard<std::mutex> lifecycleLock(nativeLifecycleMutex);
+    if (!nativeStarted) return;
+
     if (xserver.isDisplayX())
         displayX.resume();
     else
