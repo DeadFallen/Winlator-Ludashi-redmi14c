@@ -463,8 +463,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject 
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativePointerMove(jint posX, jint posY) {
-    cursorManager.pointer.posX.store(posX, std::memory_order_relaxed);
-    cursorManager.pointer.posY.store(posY, std::memory_order_relaxed);
+    cursorManager.pointer.setPosition(posX, posY);
     
     if (!xserver.isDisplayX())
         renderer.requestRenderer();
