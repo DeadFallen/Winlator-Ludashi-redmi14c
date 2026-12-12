@@ -789,6 +789,10 @@ void DisplayX::releaseWindowControls(Window* window) {
     presentRequests.removeWindow(window);
     if (window->drawable && window->drawable->composerTexture)
         effectComposer->destroyComposerTexture(window->drawable.get());
+    for (auto& entry : window->directContents) {
+        if (entry.second && entry.second->composerTexture)
+            effectComposer->destroyComposerTexture(entry.second.get());
+    }
     if (window->control) {
         pfnASurfaceTransactionSetBuffer(windowTransaction, window->control, nullptr, -1);
         pfnASurfaceTransactionReparent(windowTransaction, window->control, nullptr);
