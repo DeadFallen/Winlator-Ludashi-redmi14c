@@ -181,6 +181,7 @@ class DisplayX {
         void requestCursorUpdate();
         
         void createWindowControl(Window *window);
+         void createWindowControlOnWorker(Window *window);
         void releaseWindowControls(Window *window);
         void destroyWindow(int id);
         void mapWindow(Window *window);
