@@ -92,6 +92,8 @@ static PFNAPERFORMANCEHINTCREATESESSION pfnAPerformanceHintCreateSession = nullp
 static PFNAPERFORMANCEHINTREPORTACTUALWORKDURATION pfnAPerformanceHintReportActualWorkDuration = nullptr;
 static PFNAPERFORMANCEHINTUPDATETARGETWORKDURATION pfnAPerformanceHintUpdateTargetWorkDuration = nullptr;
 static PFNAPERFORMANCEHINTCLOSESESSION pfnAPerformanceHintCloseSession = nullptr;
+// Keep libandroid loaded for the lifetime of these cached function pointers.
+static void *androidLibHandle = nullptr;
 
 int64_t DisplayX::getCurrentTimeNanos() {
     struct timespec ts{};
@@ -561,23 +563,36 @@ void DisplayX::cursorThreadLoop() {
     }
 }
 
-void DisplayX::start() {
-    stopped = false; paused = false; hasSurface = false; surfaceChanged = false;
+bool DisplayX::start() {
+    if (windowThread.joinable() || networkThread.joinable() || cursorThread.joinable())
+        return false;
+
+    stopped = false;
+    paused = false;
+    hasSurface = false;
+    surfaceChanged = false;
     cursorUpdate = false;
     requestUpdate = false;
     vsyncId = -1;
     state = State::NONE;
-    void* handle = dlopen("libandroid.so", RTLD_NOW);
-    int res;
 
-    pfnASurfaceTransactionSetPosition = reinterpret_cast<PFNASURFACETRANSACTIONSETPOSITION>(dlsym(handle,"ASurfaceTransaction_setPosition"));
-    pfnASurfaceTransactionSetBuffer = reinterpret_cast<PFNASURFACETRANSACTIONSETBUFFER>(dlsym(handle,"ASurfaceTransaction_setBuffer"));
-    pfnASurfaceTransactionSetGeometry = reinterpret_cast<PFNASURFACETRANSACTIONSETGEOMETRY>(dlsym(handle,"ASurfaceTransaction_setGeometry"));
-    pfnASurfaceTransactionSetZOrder = reinterpret_cast<PFNASURFACETRANSACTIONSETZORDER>(dlsym(handle,"ASurfaceTransaction_setZOrder"));
-    pfnASurfaceTransactionSetVisibility = reinterpret_cast<PFNASURFACETRANSACTIONSETVISIBILITY>(dlsym(handle,"ASurfaceTransaction_setVisibility"));
-    pfnASurfaceTransactionReparent = reinterpret_cast<PFNASURFACETRANSACTIONREPARENT>(dlsym(handle,"ASurfaceTransaction_reparent"));
-    pfnASurfaceTransactionSetOnComplete = reinterpret_cast<PFNASURFACETRANSACTIONSETONCOMPLETE>(dlsym(handle,"ASurfaceTransaction_setOnComplete"));
-    pfnASurfaceTransactionSetEnableBackPressure = reinterpret_cast<PFNASURFACETRANSACTIONSETENABLEBACKPRESSURE>(dlsym(handle,"ASurfaceTransaction_setEnableBackPressure"));
+    if (!androidLibHandle)
+        androidLibHandle = dlopen("libandroid.so", RTLD_NOW);
+    if (!androidLibHandle) {
+        printf("Failed to load libandroid: %s", dlerror());
+        stopped = true;
+        return false;
+    }
+    void *handle = androidLibHandle;
+
+    pfnASurfaceTransactionSetPosition = reinterpret_cast<PFNASURFACETRANSACTIONSETPOSITION>(dlsym(handle, "ASurfaceTransaction_setPosition"));
+    pfnASurfaceTransactionSetBuffer = reinterpret_cast<PFNASURFACETRANSACTIONSETBUFFER>(dlsym(handle, "ASurfaceTransaction_setBuffer"));
+    pfnASurfaceTransactionSetGeometry = reinterpret_cast<PFNASURFACETRANSACTIONSETGEOMETRY>(dlsym(handle, "ASurfaceTransaction_setGeometry"));
+    pfnASurfaceTransactionSetZOrder = reinterpret_cast<PFNASURFACETRANSACTIONSETZORDER>(dlsym(handle, "ASurfaceTransaction_setZOrder"));
+    pfnASurfaceTransactionSetVisibility = reinterpret_cast<PFNASURFACETRANSACTIONSETVISIBILITY>(dlsym(handle, "ASurfaceTransaction_setVisibility"));
+    pfnASurfaceTransactionReparent = reinterpret_cast<PFNASURFACETRANSACTIONREPARENT>(dlsym(handle, "ASurfaceTransaction_reparent"));
+    pfnASurfaceTransactionSetOnComplete = reinterpret_cast<PFNASURFACETRANSACTIONSETONCOMPLETE>(dlsym(handle, "ASurfaceTransaction_setOnComplete"));
+    pfnASurfaceTransactionSetEnableBackPressure = reinterpret_cast<PFNASURFACETRANSACTIONSETENABLEBACKPRESSURE>(dlsym(handle, "ASurfaceTransaction_setEnableBackPressure"));
     pfnASurfaceTransactionSetBufferAlpha = reinterpret_cast<PFNASURFACETRANSACTIONSETBUFFERALPHA>(dlsym(handle, "ASurfaceTransaction_setBufferAlpha"));
     pfnASurfaceTransactionSetBufferDataSpace = reinterpret_cast<PFNASURFACETRANSACTIONSETBUFFERDATASPACE>(dlsym(handle, "ASurfaceTransaction_setBufferDataSpace"));
     pfnASurfaceTransactionSetHdrMetadataSmpte2086 = reinterpret_cast<PFNASURFACETRANSACTIONSETHDRMETADATA_SMPTE2086>(dlsym(handle, "ASurfaceTransaction_setHdrMetadata_smpte2086"));
@@ -586,45 +601,107 @@ void DisplayX::start() {
     pfnASurfaceTransactionStatsGetPresentFenceFd = reinterpret_cast<PFNASURFACETRANSACTIONSTATSGETPRESENTFENCEFD>(dlsym(handle, "ASurfaceTransactionStats_getPresentFenceFd"));
     pfnASurfaceTransactionSetFrameTimeline = reinterpret_cast<PFNASURFACETRANSACTIONSETFRAMETIMELINE>(dlsym(handle, "ASurfaceTransaction_setFrameTimeline"));
 
-    pfnASurfaceTransactionCreate = reinterpret_cast<PFNASURFACETRANSACTIONCREATE>(dlsym(handle,"ASurfaceTransaction_create"));
-    pfnASurfaceTransactionDelete = reinterpret_cast<PFNASURFACETRANSACTIONDELETE>(dlsym(handle,"ASurfaceTransaction_delete"));
-    pfnASurfaceTransactionApply = reinterpret_cast<PFNASURFACETRANSACTIONAPPLY>(dlsym(handle,"ASurfaceTransaction_apply"));
+    pfnASurfaceTransactionCreate = reinterpret_cast<PFNASURFACETRANSACTIONCREATE>(dlsym(handle, "ASurfaceTransaction_create"));
+    pfnASurfaceTransactionDelete = reinterpret_cast<PFNASURFACETRANSACTIONDELETE>(dlsym(handle, "ASurfaceTransaction_delete"));
+    pfnASurfaceTransactionApply = reinterpret_cast<PFNASURFACETRANSACTIONAPPLY>(dlsym(handle, "ASurfaceTransaction_apply"));
 
-    pfnASurfaceControlAcquire = reinterpret_cast<PFNASURFACECONTROLACQUIRE>(dlsym(handle,"ASurfaceControl_acquire"));
-    pfnASurfaceControlRelease = reinterpret_cast<PFNASURFACECONTROLRELEASE>(dlsym(handle,"ASurfaceControl_release"));
-    pfnASurfaceControlCreate = reinterpret_cast<PFNASURFACECONTROLCREATE>(dlsym(handle,"ASurfaceControl_create"));
-    pfnASurfaceControlCreateFromWindow = reinterpret_cast<PFNASURFACECONTROLCREATEFROMWINDOW>(dlsym(handle,"ASurfaceControl_createFromWindow"));
+    pfnASurfaceControlAcquire = reinterpret_cast<PFNASURFACECONTROLACQUIRE>(dlsym(handle, "ASurfaceControl_acquire"));
+    pfnASurfaceControlRelease = reinterpret_cast<PFNASURFACECONTROLRELEASE>(dlsym(handle, "ASurfaceControl_release"));
+    pfnASurfaceControlCreate = reinterpret_cast<PFNASURFACECONTROLCREATE>(dlsym(handle, "ASurfaceControl_create"));
+    pfnASurfaceControlCreateFromWindow = reinterpret_cast<PFNASURFACECONTROLCREATEFROMWINDOW>(dlsym(handle, "ASurfaceControl_createFromWindow"));
 
-    pfnAChoreographerGetInstance = reinterpret_cast<PFNACHOREOGRAPHERGETINSTANCE>(dlsym(handle,"AChoreographer_getInstance"));
-    pfnAChoreographerPostFrameCallback64 = reinterpret_cast<PFNACHOREOGRAPHERPOSTFRAMECALLBACK64>(dlsym(handle,"AChoreographer_postFrameCallback64"));
+    pfnAChoreographerGetInstance = reinterpret_cast<PFNACHOREOGRAPHERGETINSTANCE>(dlsym(handle, "AChoreographer_getInstance"));
+    pfnAChoreographerPostFrameCallback64 = reinterpret_cast<PFNACHOREOGRAPHERPOSTFRAMECALLBACK64>(dlsym(handle, "AChoreographer_postFrameCallback64"));
     pfnAChoreographerPostVsyncCallback = reinterpret_cast<PFNACHOREOGRAPHERPOSTVSYNCCALLBACK>(dlsym(handle, "AChoreographer_postVsyncCallback"));
     pfnAChoreographerGetFrameTimelineVsyncId = reinterpret_cast<PFNACHOREOGRAPHERGETFRAMETIMELINEVSYNCID>(dlsym(handle, "AChoreographerFrameCallbackData_getFrameTimelineVsyncId"));
     pfnAChoreographerGetPreferredTimelineIndex = reinterpret_cast<PFNACHOREOGRAPHERGETPREFERREDTIMELINEINDEX>(dlsym(handle, "AChoreographerFrameCallbackData_getPreferredFrameTimelineIndex"));
-    
-    pfnAPerformanceHintGetManager = reinterpret_cast<PFNAPERFORMANCEHINTGETMANAGER>(dlsym(handle, "APerformanceHint_getManager"));
-    pfnAPerformanceHintCreateSession = reinterpret_cast<PFNAPERFORMANCEHINTCREATESESSION>(dlsym(handle, "APerformanceHint_createSession"));
-    pfnAPerformanceHintReportActualWorkDuration = reinterpret_cast<PFNAPERFORMANCEHINTREPORTACTUALWORKDURATION>(dlsym(handle, "APerformanceHint_reportActualWorkDuration"));
-    pfnAPerformanceHintUpdateTargetWorkDuration = reinterpret_cast<PFNAPERFORMANCEHINTUPDATETARGETWORKDURATION>(dlsym(handle, "APerformanceHint_updateTargetWorkDuration"));
-    pfnAPerformanceHintCloseSession = reinterpret_cast<PFNAPERFORMANCEHINTCLOSESESSION>(dlsym(handle, "APerformanceHint_closeSession"));
-        
+
+    const bool hasVsyncTimeline =
+        pfnAChoreographerPostVsyncCallback &&
+        pfnAChoreographerGetPreferredTimelineIndex &&
+        pfnAChoreographerGetFrameTimelineVsyncId &&
+        pfnASurfaceTransactionSetFrameTimeline;
+
+    // These functions are used unconditionally by the DisplayX renderer.
+    if (!pfnASurfaceTransactionSetBuffer || !pfnASurfaceTransactionSetGeometry ||
+        !pfnASurfaceTransactionSetZOrder || !pfnASurfaceTransactionSetVisibility ||
+        !pfnASurfaceTransactionReparent || !pfnASurfaceTransactionSetOnComplete ||
+        !pfnASurfaceTransactionSetBufferTransparency || !pfnASurfaceTransactionCreate ||
+        !pfnASurfaceTransactionDelete || !pfnASurfaceTransactionApply ||
+        !pfnASurfaceControlRelease || !pfnASurfaceControlCreate ||
+        !pfnASurfaceControlCreateFromWindow || !pfnAChoreographerGetInstance ||
+        (!hasVsyncTimeline && !pfnAChoreographerPostFrameCallback64)) {
+        printf("DisplayX: required libandroid API is unavailable");
+        stopped = true;
+        return false;
+    }
+
     windowTransaction = pfnASurfaceTransactionCreate();
     cursorTransaction = pfnASurfaceTransactionCreate();
+    if (!windowTransaction || !cursorTransaction) {
+        if (windowTransaction) pfnASurfaceTransactionDelete(windowTransaction);
+        if (cursorTransaction) pfnASurfaceTransactionDelete(cursorTransaction);
+        windowTransaction = nullptr;
+        cursorTransaction = nullptr;
+        stopped = true;
+        return false;
+    }
 
     stopFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    windowThread = std::thread(&DisplayX::windowThreadLoop, this);
-    networkThread = std::thread(&DisplayX::networkThreadLoop, this);
-    cursorThread = std::thread(&DisplayX::cursorThreadLoop, this);
-   
-    this->choreographer = pfnAChoreographerGetInstance();
-    
-    auto* callback = new FrameCallback{this, ++frameGeneration};
-    if (pfnAChoreographerPostVsyncCallback && pfnAChoreographerGetPreferredTimelineIndex &&
-        pfnAChoreographerGetFrameTimelineVsyncId && pfnASurfaceTransactionSetFrameTimeline)
-        pfnAChoreographerPostVsyncCallback(this->choreographer, DisplayX::onVsyncCallback, callback);
-    else     
-        pfnAChoreographerPostFrameCallback64(this->choreographer, DisplayX::onFrameCallback64, callback);
-}
+    if (stopFd < 0) {
+        pfnASurfaceTransactionDelete(windowTransaction);
+        pfnASurfaceTransactionDelete(cursorTransaction);
+        windowTransaction = nullptr;
+        cursorTransaction = nullptr;
+        stopped = true;
+        printf("DisplayX: eventfd creation failed");
+        return false;
+    }
 
+    choreographer = pfnAChoreographerGetInstance();
+    if (!choreographer) {
+        close(stopFd);
+        stopFd = -1;
+        pfnASurfaceTransactionDelete(windowTransaction);
+        pfnASurfaceTransactionDelete(cursorTransaction);
+        windowTransaction = nullptr;
+        cursorTransaction = nullptr;
+        stopped = true;
+        printf("DisplayX: AChoreographer is unavailable");
+        return false;
+    }
+
+    try {
+        windowThread = std::thread(&DisplayX::windowThreadLoop, this);
+        networkThread = std::thread(&DisplayX::networkThreadLoop, this);
+        cursorThread = std::thread(&DisplayX::cursorThreadLoop, this);
+    } catch (...) {
+        stopped = true;
+        const uint64_t value = 1;
+        write(stopFd, &value, sizeof(value));
+        windowLock.notify();
+        cursorLock.notify();
+        if (windowThread.joinable()) windowThread.join();
+        if (networkThread.joinable()) networkThread.join();
+        if (cursorThread.joinable()) cursorThread.join();
+        close(stopFd);
+        stopFd = -1;
+        pfnASurfaceTransactionDelete(windowTransaction);
+        pfnASurfaceTransactionDelete(cursorTransaction);
+        windowTransaction = nullptr;
+        cursorTransaction = nullptr;
+        printf("DisplayX: worker thread creation failed");
+        return false;
+    }
+
+    auto* callback = new FrameCallback{this, ++frameGeneration};
+    if (hasVsyncTimeline)
+        pfnAChoreographerPostVsyncCallback(choreographer, DisplayX::onVsyncCallback, callback);
+    else
+        pfnAChoreographerPostFrameCallback64(choreographer, DisplayX::onFrameCallback64, callback);
+
+    return true;
+}
 void DisplayX::stop() {
     stopped = true;
     ++frameGeneration;
