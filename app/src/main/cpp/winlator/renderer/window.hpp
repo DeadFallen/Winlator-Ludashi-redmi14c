@@ -135,7 +135,10 @@ class WindowManager {
         WindowManager() {}
         void changeZOrder(int stackMode, Window *window, Window *sibling);
         void disableAllDescendants(Window *window);
-        // Raw Window pointers are consumed on the serialized renderer worker; JNI uses locked snapshots.
+        // Returns a borrowed pointer. Callers must remain inside the renderer's
+        // serialization domain: the EGL worker, or DisplayX's windowLock-protected
+        // worker/network/cursor paths. Never retain the pointer across queued work;
+        // JNI callers outside those paths must use the locked snapshot helpers.
         Window *getWindow(int id);
         uint64_t getWindowGeneration(int id);
         jobject getWindowObjectLocal(JNIEnv *env, int id, uint64_t *generation, bool *inputOutput);
@@ -144,6 +147,8 @@ class WindowManager {
         void deleteWindow(Window *window);
         void clear();
         void clearCursorReferences(Cursor *cursor);
+        // Root-window lifetime is bounded by nativeInit/nativeStop; all renderer workers
+        // must be joined before WindowManager::clear() invalidates this pointer.
         Window* getRootWindow();
         void setRootWindow(Window *window); 
         void reparentWindow(Window *window, Window *parent);
