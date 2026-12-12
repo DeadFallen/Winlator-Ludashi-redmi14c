@@ -10,12 +10,14 @@ void EGLRenderer::start() {
 
 void EGLRenderer::queueEvent(std::function<void()> func) {
     auto lock = renderLock.lock();
-    eventQueue.push(func);
+    if (stopped) return;
+    eventQueue.push(std::move(func));
     renderLock.notify();
 }
 
 void EGLRenderer::requestRenderer() {
     auto lock = renderLock.lock();
+    if (stopped) return;
     requestUpdate = true;
     renderLock.notify();
 }
