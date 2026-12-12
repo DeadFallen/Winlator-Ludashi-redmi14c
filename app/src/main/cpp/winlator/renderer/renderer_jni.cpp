@@ -293,11 +293,11 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobjec
 
         Window* current = pendingWindow->get();
         if (!current) return;
+        const int id = current->id;
+        if (!windowManager.addWindow(id, std::move(*pendingWindow))) return;
         current->parent = parent;
         if (parent) parent->children.push_back(current);
 
-        const int id = current->id;
-        windowManager.addWindow(id, std::move(*pendingWindow));
         if (useDisplayX)
             displayX.createWindowControlOnWorker(current);
         else
