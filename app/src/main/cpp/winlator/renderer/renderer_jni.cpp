@@ -436,32 +436,30 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateCursor(JNIEnv *env, jobjec
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject thiz, jint id) {
-    if (!cursorManager.markCursorForRemoval(id)) return;
-    auto cursor = cursorManager.getCursor(id);
-    if (!cursor) return;
-    
+    const uint64_t cursorGeneration = cursorManager.markCursorForRemoval(id);
+    if (!cursorGeneration) return;
+
     if (!xserver.isDisplayX()) {
-        renderer.queueEvent([id, expectedCursor = cursor] {
+        renderer.queueEvent([id, cursorGeneration] {
             auto cursor = cursorManager.getCursor(id);
-            if (!cursor || cursor != expectedCursor) return;
+            if (!cursor || cursor->generation != cursorGeneration) return;
             bool attached = false;
-            JNIEnv *env = cache.getEnv(&attached);
+            JNIEnv *threadEnv = cache.getEnv(&attached);
             if (cursor->image && cursor->image->glTexture)
                 renderer.destroyTexture(cursor->image->glTexture.get());
-
             windowManager.clearCursorReferences(cursor);
-            cursorManager.removeCursor(env, cursor);
+            cursorManager.removeCursor(threadEnv, cursor);
             if (attached) cache.vm->DetachCurrentThread();
         });
     } else {
-        displayX.queueCursorEvent([id, expectedCursor = cursor] {
+        displayX.queueCursorEvent([id, cursorGeneration] {
             auto cursor = cursorManager.getCursor(id);
-            if (!cursor || cursor != expectedCursor) return;
+            if (!cursor || cursor->generation != cursorGeneration) return;
             bool attached = false;
-            JNIEnv *env = cache.getEnv(&attached);
+            JNIEnv *threadEnv = cache.getEnv(&attached);
             windowManager.clearCursorReferences(cursor);
             displayX.updateCursor(nullptr);
-            cursorManager.removeCursor(env, cursor);
+            cursorManager.removeCursor(threadEnv, cursor);
             if (attached) cache.vm->DetachCurrentThread();
         });
     }
