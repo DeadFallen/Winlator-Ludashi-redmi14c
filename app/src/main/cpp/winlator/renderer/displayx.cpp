@@ -713,6 +713,7 @@ bool DisplayX::start() {
     return true;
 }
 void DisplayX::stop() {
+    ANativeWindow *oldWindow = native_window;
     stopped = true;
     ++frameGeneration;
     const uint64_t value = 1;
@@ -742,6 +743,9 @@ void DisplayX::stop() {
     pfnASurfaceTransactionDelete(cursorTransaction);
     windowTransaction = nullptr;
     cursorTransaction = nullptr;
+    native_window = nullptr;
+    if (oldWindow)
+        ANativeWindow_release(oldWindow);
 }
 
 void DisplayX::pause() {
@@ -759,7 +763,15 @@ void DisplayX::resume() {
 }
 
 void DisplayX::createSurface(ANativeWindow *window) {
+    if (!window) return;
+    if (native_window) destroySurface();
+
     auto lock = windowLock.lock();
+    if (stopped) {
+        lock.unlock();
+        ANativeWindow_release(window);
+        return;
+    }
     this->native_window = window;
     state = State::CREATE_SURFACE;
     windowLock.notify();
@@ -777,10 +789,15 @@ void DisplayX::changeSurface(int width, int height) {
 
 void DisplayX::destroySurface() {
     auto lock = windowLock.lock();
+    ANativeWindow *oldWindow = this->native_window;
     this->native_window = nullptr;
     state = State::DESTROY_SURFACE;
     windowLock.notify();
     windowLock.wait(lock, [&]{ return state == State::NONE; });
+    lock.unlock();
+
+    if (oldWindow)
+        ANativeWindow_release(oldWindow);
 }
 
 void DisplayX::queueWindowEvent(std::function<void()> func) {
