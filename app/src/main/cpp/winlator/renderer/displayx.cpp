@@ -764,7 +764,12 @@ void DisplayX::resume() {
 
 void DisplayX::createSurface(ANativeWindow *window) {
     if (!window) return;
-    if (native_window) destroySurface();
+    bool hasOldWindow = false;
+    {
+        auto lock = windowLock.lock();
+        hasOldWindow = native_window != nullptr;
+    }
+    if (hasOldWindow) destroySurface();
 
     auto lock = windowLock.lock();
     if (stopped) {
