@@ -3,6 +3,7 @@
 #include <atomic>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "drawable.hpp"
 #include "renderer_jni.hpp"
@@ -23,8 +24,17 @@ struct Cursor {
 
 // Pointer coordinates are written by JNI and sampled by renderer threads.
 struct Pointer {
-    std::atomic<int> posX{0};
-    std::atomic<int> posY{0};
+    std::atomic<uint64_t> packedPosition{0};
+
+    void setPosition(int x, int y) {
+        const uint64_t packed = (uint64_t(uint32_t(x)) << 32) | uint32_t(y);
+        packedPosition.store(packed, std::memory_order_relaxed);
+    }
+
+    std::pair<int, int> getPosition() const {
+        const uint64_t packed = packedPosition.load(std::memory_order_relaxed);
+        return {int32_t(packed >> 32), int32_t(uint32_t(packed))};
+    }
 };
 
 struct CursorLock {
