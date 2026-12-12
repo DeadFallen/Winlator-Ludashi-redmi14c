@@ -501,11 +501,20 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
         }
     }
 
+    auto drawableRefHolder = std::shared_ptr<jobject>(new jobject(newDrawableRef), [](jobject* ref) {
+        if (ref && *ref) cache.deleteGlobalRef(*ref);
+        delete ref;
+    });
+    newDrawableRef = nullptr;
+
     auto applyGeometry = [id, windowGeneration, width, height, x, y, resized,
-                          newDrawableRef, newAhb, newStride](bool useDisplayX) {
+                          drawableRefHolder, newAhb, newStride](bool useDisplayX) {
+        jobject pendingDrawableRef = drawableRefHolder ? *drawableRefHolder : nullptr;
+        if (drawableRefHolder) *drawableRefHolder = nullptr;
+
         auto current = windowManager.getWindow(id);
         if (!current || current->generation != windowGeneration) {
-            cache.deleteGlobalRef(newDrawableRef);
+            cache.deleteGlobalRef(pendingDrawableRef);
             return;
         }
 
@@ -516,9 +525,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
 
         bool drawableRefConsumed = false;
         if (resized && current->inputOutput && current->drawable) {
-            if (newDrawableRef) {
+            if (pendingDrawableRef) {
                 jobject oldDrawableRef = current->drawable->drawableObj;
-                current->drawable->drawableObj = newDrawableRef;
+                current->drawable->drawableObj = pendingDrawableRef;
                 current->drawable->data = nullptr;
                 current->drawable->width = width;
                 current->drawable->height = height;
@@ -530,8 +539,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
             if (current->drawable->glTexture) current->drawable->glTexture->sizeChanged = true;
             if (current->drawable->composerTexture) current->drawable->composerTexture->sizeChanged = true;
         }
-        if (newDrawableRef && !drawableRefConsumed)
-            cache.deleteGlobalRef(newDrawableRef);
+        if (pendingDrawableRef && !drawableRefConsumed)
+            cache.deleteGlobalRef(pendingDrawableRef);
 
         if (useDisplayX) {
             displayX.changeGeometry(current, resized);
