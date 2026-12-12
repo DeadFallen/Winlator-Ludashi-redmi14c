@@ -1025,7 +1025,11 @@ void DisplayX::restoreControlState() {
 
 void DisplayX::toggleFullscreen() {
     auto lock = windowLock.lock();
+    toggleFullscreenOnWorker();
+}
 
+// The window worker already owns windowLock while executing queued events.
+void DisplayX::toggleFullscreenOnWorker() {
     auto rootWindow = windowManager->getRootWindow();
     if (!rootWindow)
         return;
