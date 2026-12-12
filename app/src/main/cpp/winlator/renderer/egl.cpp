@@ -310,6 +310,7 @@ EGLBoolean EGLRenderer::drawFrame() {
     }
     
     drawableShader->use();
+    glUniform1i(drawableShader->getUniformLoc("texture"), 0);
     glUniform2f(drawableShader->getUniformLoc("viewSize"), windowManager->getRootWindow()->width, windowManager->getRootWindow()->height);
         
     renderWindows();
@@ -528,7 +529,6 @@ void EGLRenderer::renderDrawable(GLTexture *texture, int length, float xform[], 
     // This renderer owns the EGL context and keeps texture unit 0 active.
     // Every draw binds its own texture, so unbinding after each quad is redundant.
     glBindTexture(GL_TEXTURE_2D, texture->id);
-    glUniform1i(drawableShader->getUniformLoc("texture"), 0);
     glUniform1fv(drawableShader->getUniformLoc("xform"), length, xform);
     glUniform1i(drawableShader->getUniformLoc("is_cursor"), isFromWindow ? 0 : 1);
     glUniform1i(drawableShader->getUniformLoc("swap_colors"), swapColors ? 1 : 0);
