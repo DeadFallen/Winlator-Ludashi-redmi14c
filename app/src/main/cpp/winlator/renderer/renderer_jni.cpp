@@ -233,14 +233,39 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     }
     windowManager.setRootWindow(rootWindowPtr);
 
-    xserver.windowManager = env->NewGlobalRef(windowManagerObj);
-    xserver.inputDeviceManager = env->NewGlobalRef(inputDeviceManagerObj);
+    const jfloat refreshRate = env->CallFloatMethod(context, cache.getRefreshRate);
+    const jboolean showFPS = env->CallBooleanMethod(context, cache.isShowFPS);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        windowManager.clear();
+        cursorManager.clear();
+        return;
+    }
+
+    jobject windowManagerGlobal = env->NewGlobalRef(windowManagerObj);
+    jobject inputDeviceManagerGlobal = env->NewGlobalRef(inputDeviceManagerObj);
+    jobject xserverGlobal = env->NewGlobalRef(xServer);
+    jobject activityGlobal = env->NewGlobalRef(context);
+    if (env->ExceptionCheck() || !windowManagerGlobal || !inputDeviceManagerGlobal ||
+        !xserverGlobal || !activityGlobal) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (windowManagerGlobal) env->DeleteGlobalRef(windowManagerGlobal);
+        if (inputDeviceManagerGlobal) env->DeleteGlobalRef(inputDeviceManagerGlobal);
+        if (xserverGlobal) env->DeleteGlobalRef(xserverGlobal);
+        if (activityGlobal) env->DeleteGlobalRef(activityGlobal);
+        windowManager.clear();
+        cursorManager.clear();
+        return;
+    }
+
+    xserver.windowManager = windowManagerGlobal;
+    xserver.inputDeviceManager = inputDeviceManagerGlobal;
     xserver.displayDriver = dispDriver;
-    xserver.refreshRate = env->CallFloatMethod(context, cache.getRefreshRate);
-    xserver.xserver = env->NewGlobalRef(xServer);
-    xserver.xserverDisplayActivity = env->NewGlobalRef(context);
-    xserver.isShowFPS.store(env->CallBooleanMethod(context, cache.isShowFPS), std::memory_order_relaxed);
-    
+    xserver.refreshRate = refreshRate;
+    xserver.xserver = xserverGlobal;
+    xserver.xserverDisplayActivity = activityGlobal;
+    xserver.isShowFPS.store(showFPS, std::memory_order_relaxed);
+
     env->DeleteLocalRef(windowManagerObj);
     env->DeleteLocalRef(inputDeviceManagerObj);
     
