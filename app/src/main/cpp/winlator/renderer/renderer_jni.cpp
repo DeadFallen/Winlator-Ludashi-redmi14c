@@ -951,7 +951,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeStop(JNIEnv *env, jobject thiz) 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jobject thiz, jint windowId, jobject drawableObj) {
     const uint64_t windowGeneration = windowManager.getWindowGeneration(windowId);
-    if (!windowGeneration) return;
+    if (!windowGeneration || !drawableObj) return;
 
     auto drawable = std::make_unique<Drawable>();
     drawable->id = env->GetIntField(drawableObj, cache.drawableID);
@@ -964,7 +964,15 @@ Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jo
     drawable->stride = env->GetShortField(drawableObj, cache.drawableStride);
     drawable->isDirectContent = true;
     drawable->isDisplayX = false;
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
     drawable->drawableObj = env->NewGlobalRef(drawableObj);
+    if (env->ExceptionCheck() || !drawable->drawableObj) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
 
     auto pendingDrawable = std::make_shared<std::unique_ptr<Drawable>>(std::move(drawable));
     auto addContent = [windowId, windowGeneration, pendingDrawable] {
