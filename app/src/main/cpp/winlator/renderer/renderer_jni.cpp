@@ -387,8 +387,17 @@ Java_com_winlator_cmod_widget_XServerView_nativeDestroyWindow(JNIEnv *env, jobje
         renderer.queueEvent([id, windowGeneration] {
             auto current = windowManager.getWindow(id);
             if (!current || current->generation != windowGeneration) return;
-            if (current->inputOutput && current->drawable && current->drawable->glTexture)
-                renderer.destroyTexture(current->drawable->glTexture.get());
+            std::function<void(Window*)> destroyWindowTextures = [&](Window* target) {
+                if (target->drawable && target->drawable->glTexture)
+                    renderer.destroyTexture(target->drawable->glTexture.get());
+                for (auto& entry : target->directContents) {
+                    if (entry.second && entry.second->glTexture)
+                        renderer.destroyTexture(entry.second->glTexture.get());
+                }
+                for (auto* child : target->children)
+                    destroyWindowTextures(child);
+            };
+            destroyWindowTextures(current);
             windowManager.deleteWindow(current);
             renderer.updateScene();
         });
