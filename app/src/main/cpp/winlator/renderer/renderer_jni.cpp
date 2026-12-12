@@ -407,8 +407,16 @@ Java_com_winlator_cmod_widget_XServerView_nativeDestroyWindow(JNIEnv *env, jobje
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeCreateCursor(JNIEnv *env, jobject thiz, jobject cursorObj) {
-    auto drawable = std::make_unique<struct Drawable>();
+    if (!cursorObj) return;
+
     jobject drawableObj = env->GetObjectField(cursorObj, cache.cursorImage);
+    if (env->ExceptionCheck() || !drawableObj) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (drawableObj) env->DeleteLocalRef(drawableObj);
+        return;
+    }
+
+    auto drawable = std::make_unique<Drawable>();
     drawable->id = env->GetIntField(drawableObj, cache.drawableID);
     drawable->width = env->GetShortField(drawableObj, cache.drawableWidth);
     drawable->height = env->GetShortField(drawableObj, cache.drawableHeight);
@@ -419,18 +427,36 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateCursor(JNIEnv *env, jobjec
     drawable->isDirectContent = false;
     drawable->isDisplayX = false;
     drawable->glTexture = nullptr;
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        env->DeleteLocalRef(drawableObj);
+        return;
+    }
+
     drawable->drawableObj = env->NewGlobalRef(drawableObj);
-    
     env->DeleteLocalRef(drawableObj);
-    
-    auto cursor = std::make_unique<struct Cursor>();
+    if (env->ExceptionCheck() || !drawable->drawableObj) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
+
+    auto cursor = std::make_unique<Cursor>();
     cursor->id = env->GetIntField(cursorObj, cache.cursorID);
     cursor->image = std::move(drawable);
     cursor->hotspotX = env->GetIntField(cursorObj, cache.cursorHotspotX);
     cursor->hotspotY = env->GetIntField(cursorObj, cache.cursorHotspotY);
     cursor->visible.store(env->CallBooleanMethod(cursorObj, cache.cursorIsVisible), std::memory_order_relaxed);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
+
     cursor->cursorObj = env->NewGlobalRef(cursorObj);
-   
+    if (env->ExceptionCheck() || !cursor->cursorObj) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
+
     cursorManager.addCursor(cursor->id, std::move(cursor));
 }
 
