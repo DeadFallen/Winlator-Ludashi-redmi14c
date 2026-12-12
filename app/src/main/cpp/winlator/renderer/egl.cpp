@@ -242,7 +242,7 @@ EGLBoolean EGLRenderer::drawFrame() {
             int pointerY = 0;
             if (screenOffsetYRelativeToCursor) {
                 uint16_t halfScreenHeight = (uint16_t)(windowManager->getRootWindow()->height / 2);
-                pointerY = std::clamp<int>(cursorManager->pointer.posY - halfScreenHeight / 2, 0, halfScreenHeight);
+                pointerY = std::clamp<int>(cursorManager->pointer.posY.load(std::memory_order_relaxed) - halfScreenHeight / 2, 0, halfScreenHeight);
             }
             
             XForm::makeTransform(tmpXForm2, viewTransformation.sceneOffsetX, viewTransformation.sceneOffsetY - pointerY, viewTransformation.sceneScaleX, viewTransformation.sceneScaleY, 0.0f);
@@ -300,8 +300,8 @@ void EGLRenderer::renderCursor() {
     auto pointWindow = windowManager->getWindow(id);
     auto cursor = (pointWindow != nullptr) ? pointWindow->cursor : nullptr;
     auto rootCursor = cursorManager->getRootCursor();
-    int x = std::clamp(cursorManager->pointer.posX, 0, windowManager->getRootWindow()->width - 1);
-    int y = std::clamp(cursorManager->pointer.posY, 0, windowManager->getRootWindow()->height - 1);
+    int x = std::clamp(cursorManager->pointer.posX.load(std::memory_order_relaxed), 0, windowManager->getRootWindow()->width - 1);
+    int y = std::clamp(cursorManager->pointer.posY.load(std::memory_order_relaxed), 0, windowManager->getRootWindow()->height - 1);
 
     if (cursor != nullptr) {
         if (cursor->visible.load(std::memory_order_relaxed))
