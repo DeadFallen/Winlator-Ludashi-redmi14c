@@ -52,6 +52,14 @@ bool CursorManager::markCursorForRemoval(int id) {
     return pendingRemoval.insert(id).second;
 }
 
+uint64_t CursorManager::setCursorVisible(int id, bool visible) {
+    auto lock = cursorLock.lock();
+    auto it = cursors.find(id);
+    if (it == cursors.end() || !it->second) return 0;
+    it->second->visible.store(visible, std::memory_order_relaxed);
+    return it->second->generation;
+}
+
 Cursor* CursorManager::getCursor(int id) {
     auto lock = cursorLock.lock();
     auto it = cursors.find(id);
