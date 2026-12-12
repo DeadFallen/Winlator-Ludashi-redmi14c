@@ -240,22 +240,38 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobject thiz, jobject windowObj, jint parentId) {
-    auto window = std::make_unique<struct Window>();
+    if (!windowObj) return;
+
+    auto window = std::make_unique<Window>();
     window->id = env->GetIntField(windowObj, cache.windowID);
     window->width = env->CallShortMethod(windowObj, cache.windowGetWidth);
     window->height = env->CallShortMethod(windowObj, cache.windowGetHeight);
     window->x = env->CallShortMethod(windowObj, cache.windowGetX);
     window->y = env->CallShortMethod(windowObj, cache.windowGetY);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
     window->z_order = 100;
     window->className = "";
-    
-    bool isInputOutput = env->CallBooleanMethod(windowObj, cache.windowIsInputOutput);
+
+    const bool isInputOutput = env->CallBooleanMethod(windowObj, cache.windowIsInputOutput);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
     window->inputOutput = isInputOutput;
     window->drawable = nullptr;
-    
+
     if (isInputOutput) {
-        auto drawable = std::make_unique<struct Drawable>();
         jobject drawableObj = env->CallObjectMethod(windowObj, cache.windowGetContent);
+        if (env->ExceptionCheck() || !drawableObj) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            if (drawableObj) env->DeleteLocalRef(drawableObj);
+            return;
+        }
+
+        auto drawable = std::make_unique<Drawable>();
         drawable->id = env->GetIntField(drawableObj, cache.drawableID);
         drawable->glTexture = nullptr;
         drawable->width = env->GetShortField(drawableObj, cache.drawableWidth);
@@ -266,11 +282,21 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobjec
         drawable->format = env->GetIntField(drawableObj, cache.drawableFormat);
         drawable->isDirectContent = false;
         drawable->isDisplayX = false;
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            env->DeleteLocalRef(drawableObj);
+            return;
+        }
+
         drawable->drawableObj = env->NewGlobalRef(drawableObj);
-        window->drawable = std::move(drawable);
         env->DeleteLocalRef(drawableObj);
+        if (env->ExceptionCheck() || !drawable->drawableObj) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return;
+        }
+        window->drawable = std::move(drawable);
     }
-    
+
     window->cursor = nullptr;
     window->mapped = false;
     window->parent = nullptr;
@@ -279,13 +305,21 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobjec
     window->externalContent = nullptr;
     window->surface = nullptr;
     window->enabled = true;
-    
+
     jobject attributes = env->GetObjectField(windowObj, cache.windowAttributes);
+    if (env->ExceptionCheck() || !attributes) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (attributes) env->DeleteLocalRef(attributes);
+        return;
+    }
     window->attributes = env->NewGlobalRef(attributes);
     window->windowObj = env->NewGlobalRef(windowObj);
-    
     env->DeleteLocalRef(attributes);
-    
+    if (env->ExceptionCheck() || !window->attributes || !window->windowObj) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
+
     auto pendingWindow = std::make_shared<std::unique_ptr<Window>>(std::move(window));
     auto addWindow = [pendingWindow, parentId](bool useDisplayX) {
         auto parent = parentId > -1 ? windowManager.getWindow(parentId) : nullptr;
@@ -304,9 +338,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobjec
             renderer.updateScene();
     };
 
-    if (xserver.isDisplayX()) {
+    if (xserver.isDisplayX())
         displayX.queueWindowEvent([addWindow] { addWindow(true); });
-    } else {
+    else {
         renderer.queueEvent([addWindow] { addWindow(false); });
         renderer.requestRenderer();
     }
