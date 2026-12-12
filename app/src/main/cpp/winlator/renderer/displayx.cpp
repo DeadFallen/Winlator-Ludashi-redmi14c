@@ -175,7 +175,12 @@ void DisplayX::networkThreadLoop() {
     epollFd = epoll_create1(EPOLL_CLOEXEC);
     if (epollFd < 0) { close(serverFd); serverFd = -1; return; }
     epoll_event listener{}; listener.data.fd = serverFd; listener.events = EPOLLIN;
-    epoll_ctl(epollFd, EPOLL_CTL_ADD, serverFd, &listener);
+    if (epoll_ctl(epollFd, EPOLL_CTL_ADD, serverFd, &listener) < 0) {
+        printf("DisplayX: failed to register server socket with epoll");
+        close(epollFd); epollFd = -1;
+        close(serverFd); serverFd = -1;
+        return;
+    }
 
     std::unordered_map<int, std::shared_ptr<DisplayXPeer>> peers;
     auto& swapchains = clientSwapchains;
@@ -208,7 +213,12 @@ void DisplayX::networkThreadLoop() {
     bool networkEnvAttached = false;
     JNIEnv* networkEnv = cache->getEnv(&networkEnvAttached);
     epoll_event stopEvent{}; stopEvent.data.fd = stopFd; stopEvent.events = EPOLLIN;
-    epoll_ctl(epollFd, EPOLL_CTL_ADD, stopFd, &stopEvent);
+    if (stopFd >= 0 && epoll_ctl(epollFd, EPOLL_CTL_ADD, stopFd, &stopEvent) < 0) {
+        printf("DisplayX: failed to register shutdown event with epoll");
+        close(epollFd); epollFd = -1;
+        close(serverFd); serverFd = -1;
+        return;
+    }
     std::array<epoll_event, 64> events{};
     while (!stopped) {
         const int count = epoll_wait(epollFd, events.data(), events.size(), stopFd >= 0 ? -1 : 100);
