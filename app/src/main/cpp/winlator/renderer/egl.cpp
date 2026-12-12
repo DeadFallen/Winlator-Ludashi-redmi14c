@@ -396,16 +396,18 @@ void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow
         
     if (!drawable->glTexture) return;
 
+    bool textureBound = false;
     if (drawable->glTexture->isDirty) {
         updateTextureDrawable(drawable->glTexture.get(), drawable->width, drawable->height, drawable->data);
         drawable->glTexture->isDirty = false;
+        textureBound = true;
     }    
     
     if (drawable->glTexture) {
         XForm::set(tmpXForm1, x, y, drawable->width, drawable->height);
         XForm::multiply(tmpXForm1, tmpXForm1, tmpXForm2);
         renderDrawable(drawable->glTexture.get(), 6, tmpXForm1, isWindow,
-                !drawable->isDirectContent && drawable->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM);
+                !drawable->isDirectContent && drawable->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM, textureBound);
     }
 }
 
@@ -525,10 +527,10 @@ void EGLRenderer::createEGLSurface(ANativeWindow *window) {
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
-void EGLRenderer::renderDrawable(GLTexture *texture, int length, float xform[], bool isFromWindow, bool swapColors) {
+void EGLRenderer::renderDrawable(GLTexture *texture, int length, float xform[], bool isFromWindow, bool swapColors, bool textureAlreadyBound) {
     // This renderer owns the EGL context and keeps texture unit 0 active.
     // Every draw binds its own texture, so unbinding after each quad is redundant.
-    glBindTexture(GL_TEXTURE_2D, texture->id);
+    if (!textureAlreadyBound) glBindTexture(GL_TEXTURE_2D, texture->id);
     glUniform1fv(drawableShader->getUniformLoc("xform"), length, xform);
     glUniform1i(drawableShader->getUniformLoc("is_cursor"), isFromWindow ? 0 : 1);
     glUniform1i(drawableShader->getUniformLoc("swap_colors"), swapColors ? 1 : 0);
@@ -645,7 +647,6 @@ void EGLRenderer::destroyTexture(GLTexture* texture) {
 void EGLRenderer::updateTextureDrawable(GLTexture *texture, int width, int height, void *data) {
     glBindTexture(GL_TEXTURE_2D, texture->id);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_BGRA_EXT, GL_UNSIGNED_BYTE, data);
-    glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 void EGLRenderer::destroyEGLSurface() {
