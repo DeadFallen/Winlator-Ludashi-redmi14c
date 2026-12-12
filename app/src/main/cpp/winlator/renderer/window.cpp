@@ -82,6 +82,15 @@ void WindowManager::deleteWindow(Window *window) {
     // Destroy JNI global references after releasing the window-map lock.
 }
 
+void WindowManager::clearCursorReferences(Cursor *cursor) {
+    if (!cursor) return;
+    auto lock = windowLock.lock();
+    for (auto& entry : windows) {
+        if (entry.second && entry.second->cursor == cursor)
+            entry.second->cursor = nullptr;
+    }
+}
+
 void WindowManager::clear() {
     std::unordered_map<int, std::unique_ptr<struct Window>> removed;
     {
