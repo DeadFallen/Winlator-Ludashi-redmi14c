@@ -212,12 +212,12 @@ void EGLRenderer::renderingThreadLoop() {
 }
 
 EGLBoolean EGLRenderer::drawFrame() {
-    if (toggleFullscreen.exchange(false, std::memory_order_relaxed))
+    if (toggleFullscreen.exchange(false, std::memory_order_relaxed)) {
         fullscreen = !fullscreen;
         viewportNeedsUpdate = true;
     }
         
-    const bool offsetYRelativeToCursor = offsetYRelativeToCursor.load(std::memory_order_relaxed);
+    const bool offsetYRelativeToCursor = screenOffsetYRelativeToCursor.load(std::memory_order_relaxed);
     const bool useMagnifier = magnifierEnabled.load(std::memory_order_relaxed);
     const float configuredMagnifierZoom = magnifierZoom.load(std::memory_order_relaxed);
 
