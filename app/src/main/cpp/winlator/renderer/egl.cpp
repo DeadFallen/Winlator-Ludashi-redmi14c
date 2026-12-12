@@ -524,11 +524,19 @@ std::unique_ptr<GLTexture> EGLRenderer::allocateTextureDirect(AHardwareBuffer* h
     if (!texture->eglImage) return nullptr;
     
     glGenTextures(1, (GLuint *)&texture->id);
-    glActiveTexture(GL_TEXTURE0);
+    if (texture->id == 0) {
+        eglDestroyImageKHR(display, texture->eglImage);
+        texture->eglImage = EGL_NO_IMAGE_KHR;
+        return nullptr;
+    }
 
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture->id);
     if (glGetError() != GL_NO_ERROR) {
+        glDeleteTextures(1, (GLuint *)&texture->id);
         eglDestroyImageKHR(display, texture->eglImage);
+        texture->id = 0;
+        texture->eglImage = EGL_NO_IMAGE_KHR;
         return nullptr;
     }
     
@@ -539,7 +547,11 @@ std::unique_ptr<GLTexture> EGLRenderer::allocateTextureDirect(AHardwareBuffer* h
 
     glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, texture->eglImage);
     if (glGetError() != GL_NO_ERROR) {
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glDeleteTextures(1, (GLuint *)&texture->id);
         eglDestroyImageKHR(display, texture->eglImage);
+        texture->id = 0;
+        texture->eglImage = EGL_NO_IMAGE_KHR;
         return nullptr;
     }
 
@@ -578,9 +590,15 @@ void EGLRenderer::reallocateTexture(GLTexture *texture, int width, int height) {
 
 void EGLRenderer::destroyTexture(GLTexture* texture) {
     if (!texture) return;
-    
-    glDeleteTextures(1, (GLuint *)&texture->id);
-    eglDestroyImageKHR(display, texture->eglImage);
+
+    if (texture->id != 0) {
+        glDeleteTextures(1, (GLuint *)&texture->id);
+        texture->id = 0;
+    }
+    if (texture->eglImage != EGL_NO_IMAGE_KHR && display != EGL_NO_DISPLAY) {
+        eglDestroyImageKHR(display, texture->eglImage);
+        texture->eglImage = EGL_NO_IMAGE_KHR;
+    }
 }
 
 void EGLRenderer::updateTextureDrawable(GLTexture *texture, int width, int height, void *data) {
