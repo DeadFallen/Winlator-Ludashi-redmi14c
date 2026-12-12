@@ -93,9 +93,6 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     env->DeleteLocalRef(rootWindowObj);
     env->DeleteLocalRef(attributes);
     
-    windowManager.setRootWindow(rootWindow.get());
-    windowManager.addWindow(rootWindow->id, std::move(rootWindow));
-    
     jclass contextClass = env->GetObjectClass(context);
     if (!contextClass) return;
     jmethodID getAssets = env->GetMethodID(contextClass, "getAssets", "()Landroid/content/res/AssetManager;");
@@ -196,7 +193,14 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     rootCursor->cursorObj = nullptr;
     
     cursorManager.setRootCursor(std::move(rootCursor));
-    
+
+    Window *rootWindowPtr = rootWindow.get();
+    if (!windowManager.addWindow(rootWindow->id, std::move(rootWindow))) {
+        cursorManager.clear();
+        return;
+    }
+    windowManager.setRootWindow(rootWindowPtr);
+
     xserver.windowManager = env->NewGlobalRef(windowManagerObj);
     xserver.inputDeviceManager = env->NewGlobalRef(inputDeviceManagerObj);
     xserver.displayDriver = dispDriver;
