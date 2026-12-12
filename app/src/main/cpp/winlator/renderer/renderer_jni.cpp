@@ -393,22 +393,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
             if (cursor->image && cursor->image->glTexture)
                 renderer.destroyTexture(cursor->image->glTexture.get());
 
-            if (env) {
-                jobject pointWindowObj = env->CallObjectMethod(xserver.inputDeviceManager, cache.getPointWindow);
-                if (env->ExceptionCheck()) {
-                    env->ExceptionClear();
-                } else if (pointWindowObj) {
-                    jint pointWindowId = env->GetIntField(pointWindowObj, cache.windowID);
-                    if (!env->ExceptionCheck()) {
-                        auto pointWindow = windowManager.getWindow(pointWindowId);
-                        if (pointWindow && pointWindow->cursor == cursor)
-                            pointWindow->cursor = nullptr;
-                    } else {
-                        env->ExceptionClear();
-                    }
-                }
-                if (pointWindowObj) env->DeleteLocalRef(pointWindowObj);
-            }
+            windowManager.clearCursorReferences(cursor);
             cursorManager.removeCursor(env, cursor);
             if (attached) cache.vm->DetachCurrentThread();
         });
@@ -418,23 +403,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
             if (!cursor || cursor != expectedCursor) return;
             bool attached = false;
             JNIEnv *env = cache.getEnv(&attached);
-            if (env) {
-                jobject pointWindowObj = env->CallObjectMethod(xserver.inputDeviceManager, cache.getPointWindow);
-                if (env->ExceptionCheck()) {
-                    env->ExceptionClear();
-                } else if (pointWindowObj) {
-                    jint pointWindowId = env->GetIntField(pointWindowObj, cache.windowID);
-                    if (!env->ExceptionCheck()) {
-                        auto pointWindow = windowManager.getWindow(pointWindowId);
-                        if (pointWindow && pointWindow->cursor == cursor)
-                            pointWindow->cursor = nullptr;
-                    } else {
-                        env->ExceptionClear();
-                    }
-                }
-                if (pointWindowObj) env->DeleteLocalRef(pointWindowObj);
-            }
-
+            windowManager.clearCursorReferences(cursor);
             displayX.updateCursor(nullptr);
             cursorManager.removeCursor(env, cursor);
             if (attached) cache.vm->DetachCurrentThread();
