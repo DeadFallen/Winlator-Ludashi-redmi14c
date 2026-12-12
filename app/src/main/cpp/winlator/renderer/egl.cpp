@@ -49,8 +49,13 @@ void EGLRenderer::stop() {
     stopped = true;
     renderLock.notify();
     if (renderingThread.joinable() &&
-        renderingThread.get_id() != std::this_thread::get_id())
+        renderingThread.get_id() != std::this_thread::get_id()) {
         renderingThread.join();
+        auto lock = renderLock.lock();
+        while (!eventQueue.empty()) eventQueue.pop();
+        requestUpdate = false;
+        state = State::NONE;
+    }
 }
 
 void EGLRenderer::pause() {
