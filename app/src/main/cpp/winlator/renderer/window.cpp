@@ -126,9 +126,11 @@ std::unordered_map<int, std::unique_ptr<struct Window>>& WindowManager::getWindo
 }
 
 void WindowManager::setUnviewableWMClass(std::string className) {
-    this->unviewableWMClass = className;
+    auto lock = windowLock.lock();
+    this->unviewableWMClass = std::move(className);
 }
 
 std::string WindowManager::getUnviewableWMClass() {
+    auto lock = windowLock.lock();
     return this->unviewableWMClass;
 }
