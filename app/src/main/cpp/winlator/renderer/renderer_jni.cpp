@@ -503,44 +503,75 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env, jobject thiz, jint id, jint width, jint height, jint x, jint y, jboolean resized) {
     auto window = windowManager.getWindow(id);
     if (!window) return;
-    
-    window->width = width;
-    window->height = height;
-    window->x = x;
-    window->y = y;
-    
-    if (resized && window->inputOutput) {
+
+    const uint64_t windowGeneration = window->generation;
+    jobject newDrawableRef = nullptr;
+    AHardwareBuffer* newAhb = nullptr;
+    jshort newStride = 0;
+    if (resized && window->inputOutput && window->drawable) {
         jobject drawableObj = env->CallObjectMethod(window->windowObj, cache.windowGetContent);
-        if (!env->ExceptionCheck() && drawableObj) {
-            jobject newDrawableRef = env->NewGlobalRef(drawableObj);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        } else if (drawableObj) {
+            newDrawableRef = env->NewGlobalRef(drawableObj);
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                newDrawableRef = nullptr;
+            }
             if (newDrawableRef) {
-                jobject oldDrawableRef = window->drawable->drawableObj;
-                window->drawable->drawableObj = newDrawableRef;
-                window->drawable->data = nullptr;
-                window->drawable->width = width;
-                window->drawable->height = height;
-                window->drawable->ahb = (AHardwareBuffer *)env->GetLongField(drawableObj, cache.drawableAHB);
-                window->drawable->stride = env->GetShortField(drawableObj, cache.drawableStride);
-                cache.deleteGlobalRef(oldDrawableRef);
+                newAhb = (AHardwareBuffer *)env->GetLongField(drawableObj, cache.drawableAHB);
+                newStride = env->GetShortField(drawableObj, cache.drawableStride);
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                    cache.deleteGlobalRef(newDrawableRef);
+                    newDrawableRef = nullptr;
+                    newAhb = nullptr;
+                }
             }
             env->DeleteLocalRef(drawableObj);
-        } else if (env->ExceptionCheck()) {
-            env->ExceptionClear();
         }
-        if (window->drawable->glTexture != nullptr) window->drawable->glTexture->sizeChanged = true;
-        if (window->drawable->composerTexture != nullptr) window->drawable->composerTexture->sizeChanged = true;
     }
-    
-    const uint64_t windowGeneration = window->generation;
-    if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([id, windowGeneration, resized] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) displayX.changeGeometry(current, resized); });
-    } else {
-        if (resized) {
-            renderer.queueEvent([]{ renderer.updateScene(); });
-        } else {
-            renderer.queueEvent([id, windowGeneration]{ auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) renderer.updateWindowPosition(current); });
-            renderer.queueEvent([]{ renderer.updateScene(); });
+
+    auto applyGeometry = [id, windowGeneration, width, height, x, y, resized,
+                          newDrawableRef, newAhb, newStride](bool useDisplayX) {
+        auto current = windowManager.getWindow(id);
+        if (!current || current->generation != windowGeneration) {
+            cache.deleteGlobalRef(newDrawableRef);
+            return;
         }
+
+        current->width = width;
+        current->height = height;
+        current->x = x;
+        current->y = y;
+
+        if (resized && current->inputOutput && current->drawable) {
+            if (newDrawableRef) {
+                jobject oldDrawableRef = current->drawable->drawableObj;
+                current->drawable->drawableObj = newDrawableRef;
+                current->drawable->data = nullptr;
+                current->drawable->width = width;
+                current->drawable->height = height;
+                current->drawable->ahb = newAhb;
+                current->drawable->stride = newStride;
+                cache.deleteGlobalRef(oldDrawableRef);
+            }
+            if (current->drawable->glTexture) current->drawable->glTexture->sizeChanged = true;
+            if (current->drawable->composerTexture) current->drawable->composerTexture->sizeChanged = true;
+        }
+
+        if (useDisplayX) {
+            displayX.changeGeometry(current, resized);
+        } else {
+            if (!resized) renderer.updateWindowPosition(current);
+            renderer.updateScene();
+        }
+    };
+
+    if (xserver.isDisplayX()) {
+        displayX.queueWindowEvent([applyGeometry] { applyGeometry(true); });
+    } else {
+        renderer.queueEvent([applyGeometry] { applyGeometry(false); });
         renderer.requestRenderer();
     }
 }
