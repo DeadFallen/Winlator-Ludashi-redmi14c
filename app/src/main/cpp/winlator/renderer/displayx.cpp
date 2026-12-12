@@ -512,10 +512,10 @@ void DisplayX::cursorThreadLoop() {
             auto pointWindow = windowManager->getWindow(id);
             auto cursor = (pointWindow != nullptr) ? pointWindow->cursor : nullptr;
             auto rootCursor = cursorManager->getRootCursor();
-            int x = std::clamp(cursorManager->pointer.posX, 0, windowManager->getRootWindow()->width - 1);
-            int y = std::clamp(cursorManager->pointer.posY, 0, windowManager->getRootWindow()->height - 1);
+            int x = std::clamp(cursorManager->pointer.posX.load(std::memory_order_relaxed), 0, windowManager->getRootWindow()->width - 1);
+            int y = std::clamp(cursorManager->pointer.posY.load(std::memory_order_relaxed), 0, windowManager->getRootWindow()->height - 1);
 
-            if (cursorVisible || (cursor && cursor->visible)) {
+            if (cursorVisible.load(std::memory_order_relaxed) || (cursor && cursor->visible.load(std::memory_order_relaxed))) {
                 if (pfnASurfaceTransactionSetPosition) {
                     pfnASurfaceTransactionSetPosition(cursorTransaction, cursorManager->control, x, y);
                 }
@@ -712,7 +712,7 @@ void DisplayX::queueCursorEvent(std::function<void()> func) {
 }
 
 void DisplayX::requestCursorUpdate() {
-    if (!cursorVisible)
+    if (!cursorVisible.load(std::memory_order_relaxed))
         return;
 
     this->cursorUpdate = true;
@@ -815,7 +815,7 @@ void DisplayX::changeZOrder(Window *window) {
 }
 
 void DisplayX::updateCursor(Cursor *cursor) {
-    pfnASurfaceTransactionSetBuffer(cursorTransaction, cursorManager->control, cursor && (cursor->visible && cursorVisible) ? cursor->image->ahb : nullptr, -1);
+    pfnASurfaceTransactionSetBuffer(cursorTransaction, cursorManager->control, cursor && (cursor->visible.load(std::memory_order_relaxed) && cursorVisible.load(std::memory_order_relaxed)) ? cursor->image->ahb : nullptr, -1);
 }
 
 void DisplayX::createRootCursorControl() {
@@ -839,7 +839,7 @@ void DisplayX::showCursor() {
         return;
     
     pfnASurfaceTransactionSetBuffer(cursorTransaction, cursorManager->control, rootCursor->image->ahb, -1);
-    pfnASurfaceTransactionSetVisibility(cursorTransaction, cursorManager->control, cursorVisible ? ASURFACE_TRANSACTION_VISIBILITY_SHOW : ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+    pfnASurfaceTransactionSetVisibility(cursorTransaction, cursorManager->control, cursorVisible.load(std::memory_order_relaxed) ? ASURFACE_TRANSACTION_VISIBILITY_SHOW : ASURFACE_TRANSACTION_VISIBILITY_HIDE);
     pfnASurfaceTransactionSetZOrder(cursorTransaction, cursorManager->control, INT32_MAX);
 }
 
