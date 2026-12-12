@@ -166,6 +166,7 @@ class DisplayX {
         
         std::atomic_bool cursorVisible{false};
         
+        // Returns false if required platform APIs or startup resources are unavailable.
         bool start();
         void createSurface(ANativeWindow *window);
         void changeSurface(int width, int height);
