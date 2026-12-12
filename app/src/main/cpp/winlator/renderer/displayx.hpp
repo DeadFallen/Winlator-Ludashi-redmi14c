@@ -126,7 +126,7 @@ class DisplayX {
         std::atomic<uint64_t> frameGeneration{0};
         State state = State::NONE;
         std::atomic_bool paused{false};
-        std::atomic_bool stopped{false};
+        std::atomic_bool stopped{true};
         std::atomic_bool hasSurface{false};
         std::atomic_bool cursorUpdate{false};
         std::atomic_bool surfaceChanged{false};
