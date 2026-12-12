@@ -5,6 +5,7 @@
 #include <memory>
 #include <limits>
 #include <mutex>
+#include <vector>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -153,9 +154,13 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     }
     
     jclass contextClass = env->GetObjectClass(context);
-    if (!contextClass) return;
+    if (env->ExceptionCheck() || !contextClass) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
     jmethodID getAssets = env->GetMethodID(contextClass, "getAssets", "()Landroid/content/res/AssetManager;");
-    if (!getAssets) {
+    if (env->ExceptionCheck() || !getAssets) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
         env->DeleteLocalRef(contextClass);
         return;
     }
