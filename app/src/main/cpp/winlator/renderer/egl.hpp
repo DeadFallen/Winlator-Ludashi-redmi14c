@@ -81,7 +81,7 @@ class EGLRenderer {
         State state = State::NONE;
         std::queue<std::function<void()>> eventQueue;
         
-        std::atomic_bool stopped{false};
+        std::atomic_bool stopped{true};
         std::atomic_bool requestUpdate{false};
         
         void renderingThreadLoop();
