@@ -194,6 +194,7 @@ class DisplayX {
         void updateCursor(Cursor *cursor);
         void showCursor();
         void toggleFullscreen();
+        void toggleFullscreenOnWorker();
         void setPerformanceMode(bool perfMode);
         void setPresentRR(bool presentRR);
         void setPrecisePresentation(bool) {}
