@@ -4,6 +4,7 @@
 #include <android/hardware_buffer.h>
 #include <android/log.h>
 
+#include <atomic>
 #include <string>
 #include <algorithm>
 #include <thread>
@@ -105,7 +106,7 @@ class EGLRenderer {
         bool toggleFullscreen = false;
         bool magnifierEnabled = true;
         float magnifierZoom = 1.0f;
-        bool cursorVisible = true;
+        std::atomic_bool cursorVisible{true};
         WindowManager *windowManager;
         CursorManager *cursorManager;
         JNICache *cache;
