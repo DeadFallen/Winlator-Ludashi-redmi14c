@@ -314,44 +314,76 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobjec
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeMapWindow(JNIEnv *env, jobject thiz, jint id) {
-    auto window = windowManager.getWindow(id);
-    if (!window) return;
-    
-    jboolean enabled = env->CallBooleanMethod(window->attributes, cache.windowAttributesIsEnabled);
+    uint64_t windowGeneration = 0;
+    jobject attributes = windowManager.getWindowAttributesLocal(env, id, &windowGeneration);
+    if (!attributes || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (attributes) env->DeleteLocalRef(attributes);
+        return;
+    }
+    jboolean enabled = env->CallBooleanMethod(attributes, cache.windowAttributesIsEnabled);
+    env->DeleteLocalRef(attributes);
     if (env->ExceptionCheck()) { env->ExceptionClear(); return; }
-    const uint64_t windowGeneration = window->generation;
+
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([id, windowGeneration, enabled] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) { current->mapped = true; current->enabled = enabled; displayX.mapWindow(current); } });
+        displayX.queueWindowEvent([id, windowGeneration, enabled] {
+            auto current = windowManager.getWindow(id);
+            if (current && current->generation == windowGeneration) {
+                current->mapped = true;
+                current->enabled = enabled;
+                displayX.mapWindow(current);
+            }
+        });
     } else {
-        renderer.queueEvent([id, windowGeneration, enabled] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) { current->mapped = true; current->enabled = enabled; renderer.updateScene(); } });
+        renderer.queueEvent([id, windowGeneration, enabled] {
+            auto current = windowManager.getWindow(id);
+            if (current && current->generation == windowGeneration) {
+                current->mapped = true;
+                current->enabled = enabled;
+                renderer.updateScene();
+            }
+        });
         renderer.requestRenderer();
     }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeUnmapWindow(JNIEnv *env, jobject thiz, jint id) {
-    auto window = windowManager.getWindow(id);
-    if (!window) return;
-    
-    const uint64_t windowGeneration = window->generation;
+    const uint64_t windowGeneration = windowManager.getWindowGeneration(id);
+    if (!windowGeneration) return;
+
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) { current->mapped = false; displayX.unmapWindow(current); } });
+        displayX.queueWindowEvent([id, windowGeneration] {
+            auto current = windowManager.getWindow(id);
+            if (current && current->generation == windowGeneration) {
+                current->mapped = false;
+                displayX.unmapWindow(current);
+            }
+        });
     } else {
-        renderer.queueEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) { current->mapped = false; renderer.updateScene(); } });
+        renderer.queueEvent([id, windowGeneration] {
+            auto current = windowManager.getWindow(id);
+            if (current && current->generation == windowGeneration) {
+                current->mapped = false;
+                renderer.updateScene();
+            }
+        });
         renderer.requestRenderer();
     }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeDestroyWindow(JNIEnv *env, jobject thiz, jint id) {
-    auto window = windowManager.getWindow(id);
-    if (!window) return;
-    
-    const uint64_t windowGeneration = window->generation;
+    const uint64_t windowGeneration = windowManager.getWindowGeneration(id);
+    if (!windowGeneration) return;
+
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) displayX.destroyWindow(id); });
-    }    
-    else {
+        displayX.queueWindowEvent([id, windowGeneration] {
+            auto current = windowManager.getWindow(id);
+            if (current && current->generation == windowGeneration)
+                displayX.destroyWindow(id);
+        });
+    } else {
         renderer.queueEvent([id, windowGeneration] {
             auto current = windowManager.getWindow(id);
             if (!current || current->generation != windowGeneration) return;
@@ -360,7 +392,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeDestroyWindow(JNIEnv *env, jobje
             windowManager.deleteWindow(current);
             renderer.updateScene();
         });
-    }    
+        renderer.requestRenderer();
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -427,14 +460,12 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject thiz, jint windowId, jint cursorId, jboolean visible) {
-    auto window = windowManager.getWindow(windowId);
+    const uint64_t windowGeneration = windowManager.getWindowGeneration(windowId);
     auto cursor = cursorManager.getCursor(cursorId);
-    if (!window || !cursor) return;
+    if (!windowGeneration || !cursor) return;
 
-    const uint64_t windowGeneration = window->generation;
     const Cursor* expectedCursor = cursor;
     cursor->visible.store(visible, std::memory_order_relaxed);
-
     if (xserver.isDisplayX()) {
         displayX.queueWindowEvent([windowId, windowGeneration, cursorId, expectedCursor] {
             auto currentWindow = windowManager.getWindow(windowId);
@@ -442,8 +473,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject 
             if (!currentWindow || currentWindow->generation != windowGeneration || currentCursor != expectedCursor)
                 return;
             currentWindow->cursor = currentCursor;
-            for (auto* child : currentWindow->children)
-                child->cursor = currentCursor;
+            for (auto* child : currentWindow->children) child->cursor = currentCursor;
             displayX.queueCursorEvent([windowId, windowGeneration, cursorId, expectedCursor] {
                 auto targetWindow = windowManager.getWindow(windowId);
                 auto targetCursor = cursorManager.getCursor(cursorId);
@@ -458,8 +488,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject 
             if (!currentWindow || currentWindow->generation != windowGeneration || currentCursor != expectedCursor)
                 return;
             currentWindow->cursor = currentCursor;
-            for (auto* child : currentWindow->children)
-                child->cursor = currentCursor;
+            for (auto* child : currentWindow->children) child->cursor = currentCursor;
         });
         renderer.requestRenderer();
     }
@@ -478,32 +507,46 @@ Java_com_winlator_cmod_widget_XServerView_nativePointerMove(jint posX, jint posY
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeChangeWindowZOrder(JNIEnv *env, jobject thiz, jint stackMode, jint id, jint siblingId) {
-    auto window = windowManager.getWindow(id);
-    auto sibling = windowManager.getWindow(siblingId);
-    
-    if (!window) return;
-    
-    const uint64_t windowGeneration = window->generation;
-    const uint64_t siblingGeneration = sibling ? sibling->generation : 0;
-    if (!xserver.isDisplayX()) {
-        renderer.queueEvent([stackMode, id, siblingId, windowGeneration, siblingGeneration] { auto current = windowManager.getWindow(id); auto currentSibling = windowManager.getWindow(siblingId); if (current && current->generation == windowGeneration && ((siblingGeneration == 0 && !currentSibling) || (currentSibling && currentSibling->generation == siblingGeneration))) { windowManager.changeZOrder(stackMode, current, currentSibling); renderer.updateScene(); } });
-        renderer.requestRenderer();
+    const uint64_t windowGeneration = windowManager.getWindowGeneration(id);
+    const uint64_t siblingGeneration = windowManager.getWindowGeneration(siblingId);
+    if (!windowGeneration) return;
+
+    auto updateZOrder = [stackMode, id, siblingId, windowGeneration, siblingGeneration](bool useDisplayX) {
+        auto current = windowManager.getWindow(id);
+        auto currentSibling = windowManager.getWindow(siblingId);
+        const bool siblingMatches = siblingGeneration
+            ? (currentSibling && currentSibling->generation == siblingGeneration)
+            : !currentSibling;
+        if (!current || current->generation != windowGeneration || !siblingMatches) return;
+        windowManager.changeZOrder(stackMode, current, currentSibling);
+        if (useDisplayX) displayX.changeZOrder(current);
+        else renderer.updateScene();
+    };
+
+    if (xserver.isDisplayX()) {
+        displayX.queueWindowEvent([updateZOrder] { updateZOrder(true); });
     } else {
-        displayX.queueWindowEvent([stackMode, id, siblingId, windowGeneration, siblingGeneration] { auto current = windowManager.getWindow(id); auto currentSibling = windowManager.getWindow(siblingId); if (current && current->generation == windowGeneration && ((siblingGeneration == 0 && !currentSibling) || (currentSibling && currentSibling->generation == siblingGeneration))) { windowManager.changeZOrder(stackMode, current, currentSibling); displayX.changeZOrder(current); } });
+        renderer.queueEvent([updateZOrder] { updateZOrder(false); });
+        renderer.requestRenderer();
     }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env, jobject thiz, jint id, jint width, jint height, jint x, jint y, jboolean resized) {
-    auto window = windowManager.getWindow(id);
-    if (!window) return;
+    uint64_t windowGeneration = 0;
+    bool inputOutput = false;
+    jobject windowObj = windowManager.getWindowObjectLocal(env, id, &windowGeneration, &inputOutput);
+    if (!windowObj || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (windowObj) env->DeleteLocalRef(windowObj);
+        return;
+    }
 
-    const uint64_t windowGeneration = window->generation;
     jobject newDrawableRef = nullptr;
     AHardwareBuffer* newAhb = nullptr;
     jshort newStride = 0;
-    if (resized && window->inputOutput && window->drawable) {
-        jobject drawableObj = env->CallObjectMethod(window->windowObj, cache.windowGetContent);
+    if (resized && inputOutput) {
+        jobject drawableObj = env->CallObjectMethod(windowObj, cache.windowGetContent);
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
         } else if (drawableObj) {
@@ -525,18 +568,17 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
             env->DeleteLocalRef(drawableObj);
         }
     }
+    env->DeleteLocalRef(windowObj);
 
     auto drawableRefHolder = std::shared_ptr<jobject>(new jobject(newDrawableRef), [](jobject* ref) {
         if (ref && *ref) cache.deleteGlobalRef(*ref);
         delete ref;
     });
-    newDrawableRef = nullptr;
 
     auto applyGeometry = [id, windowGeneration, width, height, x, y, resized,
                           drawableRefHolder, newAhb, newStride](bool useDisplayX) {
         jobject pendingDrawableRef = drawableRefHolder ? *drawableRefHolder : nullptr;
         if (drawableRefHolder) *drawableRefHolder = nullptr;
-
         auto current = windowManager.getWindow(id);
         if (!current || current->generation != windowGeneration) {
             cache.deleteGlobalRef(pendingDrawableRef);
@@ -567,17 +609,16 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
         if (pendingDrawableRef && !drawableRefConsumed)
             cache.deleteGlobalRef(pendingDrawableRef);
 
-        if (useDisplayX) {
-            displayX.changeGeometry(current, resized);
-        } else {
+        if (useDisplayX) displayX.changeGeometry(current, resized);
+        else {
             if (!resized) renderer.updateWindowPosition(current);
             renderer.updateScene();
         }
     };
 
-    if (xserver.isDisplayX()) {
+    if (xserver.isDisplayX())
         displayX.queueWindowEvent([applyGeometry] { applyGeometry(true); });
-    } else {
+    else {
         renderer.queueEvent([applyGeometry] { applyGeometry(false); });
         renderer.requestRenderer();
     }
@@ -585,10 +626,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowContent(jint id) {
-    auto window = windowManager.getWindow(id);
-    if (!window) return;
-    const uint64_t windowGeneration = window->generation;
-
+    const uint64_t windowGeneration = windowManager.getWindowGeneration(id);
+    if (!windowGeneration) return;
     if (xserver.isDisplayX()) {
         displayX.queueWindowEvent([id, windowGeneration] {
             auto current = windowManager.getWindow(id);
@@ -599,8 +638,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowContent(jint id) {
     } else {
         renderer.queueEvent([id, windowGeneration] {
             auto current = windowManager.getWindow(id);
-            if (current && current->generation == windowGeneration)
-                current->hasContent = true;
+            if (current && current->generation == windowGeneration) current->hasContent = true;
         });
         renderer.requestRenderer();
     }
@@ -608,21 +646,32 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowContent(jint id) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeReparentWindow(JNIEnv *env, jobject thiz, jint id, jint parentId, jshort x, jshort y) {
-    auto window = windowManager.getWindow(id);
-    auto parent = windowManager.getWindow(parentId);
-    
-    if (!window || !parent) return;
-    
-    const uint64_t windowGeneration = window->generation;
-    const uint64_t parentGeneration = parent->generation;
-    if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([id, parentId, x, y, windowGeneration, parentGeneration] { auto current = windowManager.getWindow(id); auto currentParent = windowManager.getWindow(parentId); if (current && currentParent && current->generation == windowGeneration && currentParent->generation == parentGeneration) { current->x = x; current->y = y; windowManager.reparentWindow(current, currentParent); displayX.reparentWindow(current, currentParent); } });
-    } else {
-        renderer.queueEvent([id, parentId, x, y, windowGeneration, parentGeneration] { auto current = windowManager.getWindow(id); auto currentParent = windowManager.getWindow(parentId); if (current && currentParent && current->generation == windowGeneration && currentParent->generation == parentGeneration) { current->x = x; current->y = y; windowManager.reparentWindow(current, currentParent); renderer.updateWindowPosition(current); renderer.updateScene(); } });
-        renderer.requestRenderer();
-    }    
-}
+    const uint64_t windowGeneration = windowManager.getWindowGeneration(id);
+    const uint64_t parentGeneration = windowManager.getWindowGeneration(parentId);
+    if (!windowGeneration || !parentGeneration) return;
 
+    auto reparent = [id, parentId, x, y, windowGeneration, parentGeneration](bool useDisplayX) {
+        auto current = windowManager.getWindow(id);
+        auto currentParent = windowManager.getWindow(parentId);
+        if (!current || !currentParent || current->generation != windowGeneration || currentParent->generation != parentGeneration)
+            return;
+        current->x = x;
+        current->y = y;
+        windowManager.reparentWindow(current, currentParent);
+        if (useDisplayX) displayX.reparentWindow(current, currentParent);
+        else {
+            renderer.updateWindowPosition(current);
+            renderer.updateScene();
+        }
+    };
+
+    if (xserver.isDisplayX())
+        displayX.queueWindowEvent([reparent] { reparent(true); });
+    else {
+        renderer.queueEvent([reparent] { reparent(false); });
+        renderer.requestRenderer();
+    }
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeToggleFullscreen(JNIEnv *env, jobject thiz) {
@@ -675,34 +724,32 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetUnviewableWMClass(JNIEnv *env
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeSetWindowClassName(JNIEnv *env, jobject thiz, jint id, jstring className) {
-    auto window = windowManager.getWindow(id);
-    if (!window) return;
+    uint64_t windowGeneration = 0;
+    jobject attributes = windowManager.getWindowAttributesLocal(env, id, &windowGeneration);
+    if (!attributes) return;
 
     const char *chars = env->GetStringUTFChars(className, nullptr);
-    if (!chars) return;
+    if (!chars) { env->DeleteLocalRef(attributes); return; }
     std::string value(chars);
     env->ReleaseStringUTFChars(className, chars);
-    const jboolean enabled = env->CallBooleanMethod(window->attributes, cache.windowAttributesIsEnabled);
+    const jboolean enabled = env->CallBooleanMethod(attributes, cache.windowAttributesIsEnabled);
+    env->DeleteLocalRef(attributes);
     if (env->ExceptionCheck()) { env->ExceptionClear(); return; }
-    const uint64_t windowGeneration = window->generation;
 
-    if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([id, windowGeneration, value, enabled] {
-            auto current = windowManager.getWindow(id);
-            if (!current || current->generation != windowGeneration) return;
-            current->className = value;
-            current->enabled = enabled;
+    auto updateClass = [id, windowGeneration, value, enabled](bool useDisplayX) {
+        auto current = windowManager.getWindow(id);
+        if (!current || current->generation != windowGeneration) return;
+        current->className = value;
+        current->enabled = enabled;
+        if (useDisplayX) {
             if (current->mapped && current->drawable)
                 displayX.requestWindowUpdateOnWorker(current);
-        });
-    } else {
-        renderer.queueEvent([id, windowGeneration, value, enabled] {
-            auto current = windowManager.getWindow(id);
-            if (!current || current->generation != windowGeneration) return;
-            current->className = value;
-            current->enabled = enabled;
-            renderer.updateScene();
-        });
+        } else renderer.updateScene();
+    };
+    if (xserver.isDisplayX())
+        displayX.queueWindowEvent([updateClass] { updateClass(true); });
+    else {
+        renderer.queueEvent([updateClass] { updateClass(false); });
         renderer.requestRenderer();
     }
 }
@@ -775,9 +822,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeStop(JNIEnv *env, jobject thiz) 
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jobject thiz, jint windowId, jobject drawableObj) {
-    auto window = windowManager.getWindow(windowId);
-    if (!window) return;
-    const uint64_t windowGeneration = window->generation;
+    const uint64_t windowGeneration = windowManager.getWindowGeneration(windowId);
+    if (!windowGeneration) return;
 
     auto drawable = std::make_unique<Drawable>();
     drawable->id = env->GetIntField(drawableObj, cache.drawableID);
@@ -801,10 +847,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jo
         current->externalContent = nullptr;
         current->directContents[content->id] = std::move(content);
     };
-
-    if (xserver.isDisplayX()) {
+    if (xserver.isDisplayX())
         displayX.queueWindowEvent([addContent] { addContent(); });
-    } else {
+    else {
         renderer.queueEvent([addContent] { addContent(); });
         renderer.requestRenderer();
     }
@@ -812,23 +857,19 @@ Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jo
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeUpdateDirectContent(jint windowId, jint drawableId) {
-    auto window = windowManager.getWindow(windowId);
-    if (!window) return;
-    const uint64_t windowGeneration = window->generation;
-
+    const uint64_t windowGeneration = windowManager.getWindowGeneration(windowId);
+    if (!windowGeneration) return;
     auto updateContent = [windowId, windowGeneration, drawableId](bool useDisplayX) {
         auto current = windowManager.getWindow(windowId);
         if (!current || current->generation != windowGeneration) return;
         auto it = current->directContents.find(drawableId);
         if (it == current->directContents.end() || !it->second) return;
         current->externalContent = it->second.get();
-        if (useDisplayX)
-            displayX.requestWindowUpdateOnWorker(current);
+        if (useDisplayX) displayX.requestWindowUpdateOnWorker(current);
     };
-
-    if (xserver.isDisplayX()) {
+    if (xserver.isDisplayX())
         displayX.queueWindowEvent([updateContent] { updateContent(true); });
-    } else {
+    else {
         renderer.queueEvent([updateContent] { updateContent(false); });
         renderer.requestRenderer();
     }
@@ -836,26 +877,21 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateDirectContent(jint windowI
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeRemoveDirectContent(JNIEnv *env, jclass obj, jint windowId, jint drawableId) {
-    auto window = windowManager.getWindow(windowId);
-    if (!window) return;
-    const uint64_t windowGeneration = window->generation;
-
+    const uint64_t windowGeneration = windowManager.getWindowGeneration(windowId);
+    if (!windowGeneration) return;
     auto removeContent = [windowId, windowGeneration, drawableId](bool useDisplayX) {
         auto current = windowManager.getWindow(windowId);
         if (!current || current->generation != windowGeneration) return;
         auto it = current->directContents.find(drawableId);
         if (it == current->directContents.end()) return;
-
-        if (current->externalContent == it->second.get())
-            current->externalContent = nullptr;
+        if (current->externalContent == it->second.get()) current->externalContent = nullptr;
         if (!useDisplayX && it->second->glTexture)
             renderer.destroyTexture(it->second->glTexture.get());
         current->directContents.erase(it);
     };
-
-    if (xserver.isDisplayX()) {
+    if (xserver.isDisplayX())
         displayX.queueWindowEvent([removeContent] { removeContent(true); });
-    } else {
+    else {
         renderer.queueEvent([removeContent] { removeContent(false); });
         renderer.requestRenderer();
     }
@@ -863,42 +899,32 @@ Java_com_winlator_cmod_widget_XServerView_nativeRemoveDirectContent(JNIEnv *env,
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeSetCompositeRedirected(JNIEnv *env, jclass obj, jint windowId, jboolean redirected) {
-    auto window = windowManager.getWindow(windowId);
-    if (!window) return;
-    const uint64_t windowGeneration = window->generation;
-
-    if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([windowId, windowGeneration, redirected] {
-            auto current = windowManager.getWindow(windowId);
-            if (current && current->generation == windowGeneration)
-                current->compositeRedirected = redirected;
-        });
-    } else {
-        renderer.queueEvent([windowId, windowGeneration, redirected] {
-            auto current = windowManager.getWindow(windowId);
-            if (current && current->generation == windowGeneration)
-                current->compositeRedirected = redirected;
-        });
+    const uint64_t windowGeneration = windowManager.getWindowGeneration(windowId);
+    if (!windowGeneration) return;
+    auto update = [windowId, windowGeneration, redirected] {
+        auto current = windowManager.getWindow(windowId);
+        if (current && current->generation == windowGeneration)
+            current->compositeRedirected = redirected;
+    };
+    if (xserver.isDisplayX())
+        displayX.queueWindowEvent(update);
+    else {
+        renderer.queueEvent(update);
         renderer.requestRenderer();
     }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_criticalCompositeRedirect(jint srcDrawableId, jint dstDrawableId, jshort dstX, jshort dstY) {
-    auto srcWindow = windowManager.getWindow(srcDrawableId);
-    auto dstWindow = windowManager.getWindow(dstDrawableId);
-    if (!srcWindow || !dstWindow) return;
+    const uint64_t srcGeneration = windowManager.getWindowGeneration(srcDrawableId);
+    const uint64_t dstGeneration = windowManager.getWindowGeneration(dstDrawableId);
+    if (!srcGeneration || !dstGeneration) return;
 
-    const uint64_t srcGeneration = srcWindow->generation;
-    const uint64_t dstGeneration = dstWindow->generation;
     auto updateComposite = [srcDrawableId, dstDrawableId, srcGeneration, dstGeneration, dstX, dstY](bool useDisplayX) {
         auto src = windowManager.getWindow(srcDrawableId);
         auto dst = windowManager.getWindow(dstDrawableId);
-        if (!src || !dst || src->generation != srcGeneration || dst->generation != dstGeneration)
+        if (!src || !dst || src->generation != srcGeneration || dst->generation != dstGeneration || src->isAncestorOf(dst))
             return;
-        if (src->isAncestorOf(dst))
-            return;
-
         auto sibling = src->getWindowSibling(dst);
         if (!sibling) return;
 
@@ -915,7 +941,6 @@ Java_com_winlator_cmod_widget_XServerView_criticalCompositeRedirect(jint srcDraw
             windowManager.changeZOrder(1, sibling, dst);
             zOrderChanged = true;
         }
-
         if (useDisplayX) {
             if (positionChanged) displayX.changeGeometry(sibling, false);
             if (zOrderChanged) displayX.changeZOrder(sibling);
@@ -925,9 +950,9 @@ Java_com_winlator_cmod_widget_XServerView_criticalCompositeRedirect(jint srcDraw
         }
     };
 
-    if (xserver.isDisplayX()) {
+    if (xserver.isDisplayX())
         displayX.queueWindowEvent([updateComposite] { updateComposite(true); });
-    } else {
+    else {
         renderer.queueEvent([updateComposite] { updateComposite(false); });
         renderer.requestRenderer();
     }
