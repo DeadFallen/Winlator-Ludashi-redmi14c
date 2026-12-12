@@ -692,12 +692,14 @@ void DisplayX::destroySurface() {
 
 void DisplayX::queueWindowEvent(std::function<void()> func) {
     auto lock = windowLock.lock();
-    windowQueue.push(func);
+    if (stopped) return;
+    windowQueue.push(std::move(func));
     windowLock.notify();
 }
 
 void DisplayX::requestWindowUpdate(Window *window) {
     auto lock = windowLock.lock();
+    if (stopped) return;
     requestWindowUpdateOnWorker(window);
 }
 
@@ -735,7 +737,8 @@ void DisplayX::requestWindowUpdateOnWorker(Window *window) {
 
 void DisplayX::queueCursorEvent(std::function<void()> func) {
     auto lock = cursorLock.lock();
-    cursorQueue.push(func);
+    if (stopped) return;
+    cursorQueue.push(std::move(func));
     cursorLock.notify();
 }
 
