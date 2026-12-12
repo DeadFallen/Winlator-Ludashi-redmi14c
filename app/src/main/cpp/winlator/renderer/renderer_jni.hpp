@@ -40,12 +40,12 @@
     
 class JNIXServer {
     public:
-        jobject windowManager;
-        jobject inputDeviceManager;
-        jobject xserver;
-        jobject xserverDisplayActivity;
+        jobject windowManager{nullptr};
+        jobject inputDeviceManager{nullptr};
+        jobject xserver{nullptr};
+        jobject xserverDisplayActivity{nullptr};
         std::string displayDriver;
-        float refreshRate;
+        float refreshRate{0.0f};
         std::atomic_bool isShowFPS{false};
         
         JNIXServer() {}
