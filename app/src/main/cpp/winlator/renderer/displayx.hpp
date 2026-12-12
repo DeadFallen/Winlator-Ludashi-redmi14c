@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <string>
 #include <algorithm>
 #include <thread>
@@ -163,7 +164,7 @@ class DisplayX {
         JNICache *cache;
         EffectComposer *effectComposer;
         
-        bool cursorVisible = false;
+        std::atomic_bool cursorVisible{false};
         
         void start();
         void createSurface(ANativeWindow *window);
