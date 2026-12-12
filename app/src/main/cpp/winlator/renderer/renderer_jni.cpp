@@ -286,7 +286,6 @@ Java_com_winlator_cmod_widget_XServerView_nativeCreateWindow(JNIEnv *env, jobjec
     
     env->DeleteLocalRef(attributes);
     
-    const int windowId = window->id;
     auto pendingWindow = std::make_shared<std::unique_ptr<Window>>(std::move(window));
     auto addWindow = [pendingWindow, parentId](bool useDisplayX) {
         auto parent = parentId > -1 ? windowManager.getWindow(parentId) : nullptr;
@@ -429,29 +428,40 @@ Java_com_winlator_cmod_widget_XServerView_nativeFreeCursor(JNIEnv *env, jobject 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeBindCursor(JNIEnv *env, jobject thiz, jint windowId, jint cursorId, jboolean visible) {
     auto window = windowManager.getWindow(windowId);
-    if (!window) return;
     auto cursor = cursorManager.getCursor(cursorId);
-    if (!cursor) return;
-      
+    if (!window || !cursor) return;
+
+    const uint64_t windowGeneration = window->generation;
+    const Cursor* expectedCursor = cursor;
     cursor->visible.store(visible, std::memory_order_relaxed);
-    
-    window->cursor = cursor;
-    for (auto &child : window->children)
-        child->cursor = cursor;
-    
-    if (!xserver.isDisplayX())    
-        renderer.requestRenderer();
-    else {
-        const uint64_t windowGeneration = window->generation;
-        const Cursor* expectedCursor = cursor;
-        displayX.queueCursorEvent([windowId, windowGeneration, cursorId, expectedCursor] {
+
+    if (xserver.isDisplayX()) {
+        displayX.queueWindowEvent([windowId, windowGeneration, cursorId, expectedCursor] {
             auto currentWindow = windowManager.getWindow(windowId);
             auto currentCursor = cursorManager.getCursor(cursorId);
-            if (currentWindow && currentWindow->generation == windowGeneration && currentCursor == expectedCursor) {
-                currentWindow->cursor = currentCursor;
-                displayX.updateCursor(currentCursor);
-            }
+            if (!currentWindow || currentWindow->generation != windowGeneration || currentCursor != expectedCursor)
+                return;
+            currentWindow->cursor = currentCursor;
+            for (auto* child : currentWindow->children)
+                child->cursor = currentCursor;
+            displayX.queueCursorEvent([windowId, windowGeneration, cursorId, expectedCursor] {
+                auto targetWindow = windowManager.getWindow(windowId);
+                auto targetCursor = cursorManager.getCursor(cursorId);
+                if (targetWindow && targetWindow->generation == windowGeneration && targetCursor == expectedCursor)
+                    displayX.updateCursor(targetCursor);
+            });
         });
+    } else {
+        renderer.queueEvent([windowId, windowGeneration, cursorId, expectedCursor] {
+            auto currentWindow = windowManager.getWindow(windowId);
+            auto currentCursor = cursorManager.getCursor(cursorId);
+            if (!currentWindow || currentWindow->generation != windowGeneration || currentCursor != expectedCursor)
+                return;
+            currentWindow->cursor = currentCursor;
+            for (auto* child : currentWindow->children)
+                child->cursor = currentCursor;
+        });
+        renderer.requestRenderer();
     }
 }
 
@@ -835,8 +845,22 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeSetCompositeRedirected(JNIEnv *env, jclass obj, jint windowId, jboolean redirected) {
     auto window = windowManager.getWindow(windowId);
     if (!window) return;
-    
-    window->compositeRedirected = redirected;
+    const uint64_t windowGeneration = window->generation;
+
+    if (xserver.isDisplayX()) {
+        displayX.queueWindowEvent([windowId, windowGeneration, redirected] {
+            auto current = windowManager.getWindow(windowId);
+            if (current && current->generation == windowGeneration)
+                current->compositeRedirected = redirected;
+        });
+    } else {
+        renderer.queueEvent([windowId, windowGeneration, redirected] {
+            auto current = windowManager.getWindow(windowId);
+            if (current && current->generation == windowGeneration)
+                current->compositeRedirected = redirected;
+        });
+        renderer.requestRenderer();
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
