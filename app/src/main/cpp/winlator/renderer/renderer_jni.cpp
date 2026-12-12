@@ -306,8 +306,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeMapWindow(JNIEnv *env, jobject t
     window->mapped = true;
     window->enabled = env->CallBooleanMethod(window->attributes, cache.windowAttributesIsEnabled);
     
+    const uint64_t windowGeneration = window->generation;
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([window] { displayX.mapWindow(window); });
+        displayX.queueWindowEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) displayX.mapWindow(current); });
     }    
     else { 
         renderer.queueEvent([]{ renderer.updateScene(); });
@@ -322,8 +323,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeUnmapWindow(JNIEnv *env, jobject
     
     window->mapped = false;
     
+    const uint64_t windowGeneration = window->generation;
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([window] { displayX.unmapWindow(window); });
+        displayX.queueWindowEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) displayX.unmapWindow(current); });
     } else {   
         renderer.queueEvent([]{ renderer.updateScene(); });
         renderer.requestRenderer();
@@ -335,16 +337,18 @@ Java_com_winlator_cmod_widget_XServerView_nativeDestroyWindow(JNIEnv *env, jobje
     auto window = windowManager.getWindow(id);
     if (!window) return;
     
+    const uint64_t windowGeneration = window->generation;
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([id] { displayX.destroyWindow(id); });
+        displayX.queueWindowEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) displayX.destroyWindow(id); });
     }    
     else {
-        renderer.queueEvent([window] { 
-            if (window->inputOutput && window->drawable->glTexture != nullptr) 
-                renderer.destroyTexture(window->drawable->glTexture.get());
-                
-            windowManager.deleteWindow(window);
-            renderer.updateScene(); 
+        renderer.queueEvent([id, windowGeneration] {
+            auto current = windowManager.getWindow(id);
+            if (!current || current->generation != windowGeneration) return;
+            if (current->inputOutput && current->drawable && current->drawable->glTexture)
+                renderer.destroyTexture(current->drawable->glTexture.get());
+            windowManager.deleteWindow(current);
+            renderer.updateScene();
         });
     }    
 }
@@ -486,7 +490,8 @@ Java_com_winlator_cmod_widget_XServerView_nativeChangeWindowZOrder(JNIEnv *env, 
         renderer.requestRenderer();
     }
     else {
-        displayX.queueWindowEvent([window] { displayX.changeZOrder(window);});
+        const uint64_t windowGeneration = window->generation;
+        displayX.queueWindowEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) displayX.changeZOrder(current); });
     }
 }
 
@@ -522,13 +527,14 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
         if (window->drawable->composerTexture != nullptr) window->drawable->composerTexture->sizeChanged = true;
     }
     
+    const uint64_t windowGeneration = window->generation;
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([window, resized] { displayX.changeGeometry(window, resized); });
+        displayX.queueWindowEvent([id, windowGeneration, resized] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) displayX.changeGeometry(current, resized); });
     } else {
         if (resized) {
             renderer.queueEvent([]{ renderer.updateScene(); });
         } else {
-            renderer.queueEvent([window]{ renderer.updateWindowPosition(window); });
+            renderer.queueEvent([id, windowGeneration]{ auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) renderer.updateWindowPosition(current); });
             renderer.queueEvent([]{ renderer.updateScene(); });
         }
         renderer.requestRenderer();
@@ -561,11 +567,13 @@ Java_com_winlator_cmod_widget_XServerView_nativeReparentWindow(JNIEnv *env, jobj
     
     windowManager.reparentWindow(window, parent);
     
+    const uint64_t windowGeneration = window->generation;
+    const uint64_t parentGeneration = parent->generation;
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([window, parent] {  displayX.reparentWindow(window, parent); });
+        displayX.queueWindowEvent([id, parentId, windowGeneration, parentGeneration] { auto current = windowManager.getWindow(id); auto currentParent = windowManager.getWindow(parentId); if (current && currentParent && current->generation == windowGeneration && currentParent->generation == parentGeneration) displayX.reparentWindow(current, currentParent); });
     }    
     else {
-        renderer.queueEvent([window]{ renderer.updateWindowPosition(window); });
+        renderer.queueEvent([id, windowGeneration]{ auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) renderer.updateWindowPosition(current); });
         renderer.queueEvent([]{ renderer.updateScene(); });
         renderer.requestRenderer();
     }    
