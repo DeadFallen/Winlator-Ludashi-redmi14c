@@ -303,15 +303,13 @@ Java_com_winlator_cmod_widget_XServerView_nativeMapWindow(JNIEnv *env, jobject t
     auto window = windowManager.getWindow(id);
     if (!window) return;
     
-    window->mapped = true;
-    window->enabled = env->CallBooleanMethod(window->attributes, cache.windowAttributesIsEnabled);
-    
+    jboolean enabled = env->CallBooleanMethod(window->attributes, cache.windowAttributesIsEnabled);
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return; }
     const uint64_t windowGeneration = window->generation;
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) displayX.mapWindow(current); });
-    }    
-    else { 
-        renderer.queueEvent([]{ renderer.updateScene(); });
+        displayX.queueWindowEvent([id, windowGeneration, enabled] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) { current->mapped = true; current->enabled = enabled; displayX.mapWindow(current); } });
+    } else {
+        renderer.queueEvent([id, windowGeneration, enabled] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) { current->mapped = true; current->enabled = enabled; renderer.updateScene(); } });
         renderer.requestRenderer();
     }
 }
@@ -321,13 +319,11 @@ Java_com_winlator_cmod_widget_XServerView_nativeUnmapWindow(JNIEnv *env, jobject
     auto window = windowManager.getWindow(id);
     if (!window) return;
     
-    window->mapped = false;
-    
     const uint64_t windowGeneration = window->generation;
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) displayX.unmapWindow(current); });
-    } else {   
-        renderer.queueEvent([]{ renderer.updateScene(); });
+        displayX.queueWindowEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) { current->mapped = false; displayX.unmapWindow(current); } });
+    } else {
+        renderer.queueEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) { current->mapped = false; renderer.updateScene(); } });
         renderer.requestRenderer();
     }
 }
@@ -493,15 +489,13 @@ Java_com_winlator_cmod_widget_XServerView_nativeChangeWindowZOrder(JNIEnv *env, 
     
     if (!window) return;
     
-    windowManager.changeZOrder(stackMode, window, sibling);
-    
+    const uint64_t windowGeneration = window->generation;
+    const uint64_t siblingGeneration = sibling ? sibling->generation : 0;
     if (!xserver.isDisplayX()) {
-        renderer.queueEvent([]{ renderer.updateScene(); });
+        renderer.queueEvent([stackMode, id, siblingId, windowGeneration, siblingGeneration] { auto current = windowManager.getWindow(id); auto currentSibling = windowManager.getWindow(siblingId); if (current && current->generation == windowGeneration && (!currentSibling || currentSibling->generation == siblingGeneration)) { windowManager.changeZOrder(stackMode, current, currentSibling); renderer.updateScene(); } });
         renderer.requestRenderer();
-    }
-    else {
-        const uint64_t windowGeneration = window->generation;
-        displayX.queueWindowEvent([id, windowGeneration] { auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) displayX.changeZOrder(current); });
+    } else {
+        displayX.queueWindowEvent([stackMode, id, siblingId, windowGeneration, siblingGeneration] { auto current = windowManager.getWindow(id); auto currentSibling = windowManager.getWindow(siblingId); if (current && current->generation == windowGeneration && (!currentSibling || currentSibling->generation == siblingGeneration)) { windowManager.changeZOrder(stackMode, current, currentSibling); displayX.changeZOrder(current); } });
     }
 }
 
@@ -572,19 +566,12 @@ Java_com_winlator_cmod_widget_XServerView_nativeReparentWindow(JNIEnv *env, jobj
     
     if (!window || !parent) return;
     
-    window->x = x;
-    window->y = y;
-    
-    windowManager.reparentWindow(window, parent);
-    
     const uint64_t windowGeneration = window->generation;
     const uint64_t parentGeneration = parent->generation;
     if (xserver.isDisplayX()) {
-        displayX.queueWindowEvent([id, parentId, windowGeneration, parentGeneration] { auto current = windowManager.getWindow(id); auto currentParent = windowManager.getWindow(parentId); if (current && currentParent && current->generation == windowGeneration && currentParent->generation == parentGeneration) displayX.reparentWindow(current, currentParent); });
-    }    
-    else {
-        renderer.queueEvent([id, windowGeneration]{ auto current = windowManager.getWindow(id); if (current && current->generation == windowGeneration) renderer.updateWindowPosition(current); });
-        renderer.queueEvent([]{ renderer.updateScene(); });
+        displayX.queueWindowEvent([id, parentId, x, y, windowGeneration, parentGeneration] { auto current = windowManager.getWindow(id); auto currentParent = windowManager.getWindow(parentId); if (current && currentParent && current->generation == windowGeneration && currentParent->generation == parentGeneration) { current->x = x; current->y = y; windowManager.reparentWindow(current, currentParent); displayX.reparentWindow(current, currentParent); } });
+    } else {
+        renderer.queueEvent([id, parentId, x, y, windowGeneration, parentGeneration] { auto current = windowManager.getWindow(id); auto currentParent = windowManager.getWindow(parentId); if (current && currentParent && current->generation == windowGeneration && currentParent->generation == parentGeneration) { current->x = x; current->y = y; windowManager.reparentWindow(current, currentParent); renderer.updateWindowPosition(current); renderer.updateScene(); } });
         renderer.requestRenderer();
     }    
 }
