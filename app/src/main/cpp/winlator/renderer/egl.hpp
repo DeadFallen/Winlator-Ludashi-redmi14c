@@ -102,10 +102,10 @@ class EGLRenderer {
         void collectRenderableWindows(Window *window, int x, int y);
     
     public:
-        bool screenOffsetYRelativeToCursor = false;
-        bool toggleFullscreen = false;
-        bool magnifierEnabled = true;
-        float magnifierZoom = 1.0f;
+        std::atomic_bool screenOffsetYRelativeToCursor{false};
+        std::atomic_bool toggleFullscreen{false};
+        std::atomic_bool magnifierEnabled{true};
+        std::atomic<float> magnifierZoom{1.0f};
         std::atomic_bool cursorVisible{true};
         WindowManager *windowManager;
         CursorManager *cursorManager;
