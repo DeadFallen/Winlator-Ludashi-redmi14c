@@ -227,13 +227,13 @@ EGLBoolean EGLRenderer::drawFrame() {
         float magnifierZoom = !screenOffsetYRelativeToCursor ? this->magnifierZoom : 1.0f;
 
         if (magnifierZoom != 1.0f) {
-            pointerX = std::clamp(cursorManager->pointer.posX * magnifierZoom - windowManager->getRootWindow()->width * 0.5f, 0.0f, windowManager->getRootWindow()->width * std::abs(1.0f - magnifierZoom));
+            pointerX = std::clamp(cursorManager->pointer.posX.load(std::memory_order_relaxed) * magnifierZoom - windowManager->getRootWindow()->width * 0.5f, 0.0f, windowManager->getRootWindow()->width * std::abs(1.0f - magnifierZoom));
         }
 
         if (screenOffsetYRelativeToCursor || magnifierZoom != 1.0f) {
             float scaleY = magnifierZoom != 1.0f ? std::abs(1.0f - magnifierZoom) : 0.5f;
             float offsetY = windowManager->getRootWindow()->height * (screenOffsetYRelativeToCursor ? 0.25f : 0.5f);
-            pointerY = std::clamp(cursorManager->pointer.posY * magnifierZoom - offsetY, 0.0f, windowManager->getRootWindow()->height * scaleY);
+            pointerY = std::clamp(cursorManager->pointer.posY.load(std::memory_order_relaxed) * magnifierZoom - offsetY, 0.0f, windowManager->getRootWindow()->height * scaleY);
         }
         
         XForm::makeTransform(tmpXForm2, -pointerX, -pointerY, magnifierZoom, magnifierZoom, 0.0f);
@@ -258,7 +258,7 @@ EGLBoolean EGLRenderer::drawFrame() {
     glUniform2f(drawableShader->getUniformLoc("viewSize"), windowManager->getRootWindow()->width, windowManager->getRootWindow()->height);
         
     renderWindows();
-    if (cursorVisible) renderCursor();
+    if (cursorVisible.load(std::memory_order_relaxed)) renderCursor();
     
     drawableShader->disable();
         
@@ -304,7 +304,7 @@ void EGLRenderer::renderCursor() {
     int y = std::clamp(cursorManager->pointer.posY, 0, windowManager->getRootWindow()->height - 1);
 
     if (cursor != nullptr) {
-        if (cursor->visible)
+        if (cursor->visible.load(std::memory_order_relaxed))
             renderDrawable(cursor->image.get(), x - cursor->hotspotX, y - cursor->hotspotY, false);
     }
     else if (rootCursor != nullptr && rootCursor->image != nullptr) {
