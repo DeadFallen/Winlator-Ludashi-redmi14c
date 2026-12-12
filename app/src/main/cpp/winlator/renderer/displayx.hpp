@@ -177,6 +177,7 @@ class DisplayX {
         void queueWindowEvent(std::function<void()> func);
         void requestWindowUpdate(Window *window);
          void requestWindowUpdateOnWorker(Window *window);
+         void removeDrawableRequestsOnWorker(Drawable *drawable);
 
         void queueCursorEvent(std::function<void()> func);
         void requestCursorUpdate();
