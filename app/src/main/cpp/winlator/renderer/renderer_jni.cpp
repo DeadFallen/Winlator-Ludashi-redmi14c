@@ -676,13 +676,12 @@ Java_com_winlator_cmod_widget_XServerView_nativeReparentWindow(JNIEnv *env, jobj
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeToggleFullscreen(JNIEnv *env, jobject thiz) {
-    renderer.toggleFullscreen = true;
-    
-    if (xserver.isDisplayX())
+    if (xserver.isDisplayX()) {
         displayX.queueWindowEvent([] { displayX.toggleFullscreen(); });
-    else
+    } else {
+        renderer.toggleFullscreen.store(true, std::memory_order_relaxed);
         renderer.requestRenderer();
-
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
