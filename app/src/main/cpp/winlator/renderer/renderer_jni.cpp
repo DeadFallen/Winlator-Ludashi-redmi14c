@@ -30,10 +30,19 @@ extern "C" jint JNI_OnLoad(JavaVM* vm, void*) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, jobject context, jobject xServer) {
+    if (!context || !xServer) return;
     jobject windowManagerObj = env->GetObjectField(xServer, cache.windowManager);
+    if (env->ExceptionCheck() || !windowManagerObj) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
     jobject inputDeviceManagerObj = env->GetObjectField(xServer, cache.inputDeviceManager);
     jobject rootWindowObj = env->GetObjectField(windowManagerObj, cache.rootWindow);
-    
+    if (env->ExceptionCheck() || !inputDeviceManagerObj || !rootWindowObj) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
+
     jstring displayDriver = (jstring)env->CallObjectMethod(xServer, cache.getDisplayDriver);
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
@@ -51,7 +60,14 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     env->DeleteLocalRef(displayDriver);
     
     auto rootWindow = std::make_unique<struct Window>();
-    
+
+    jobject drawableObj = env->CallObjectMethod(rootWindowObj, cache.windowGetContent);
+    if (env->ExceptionCheck() || !drawableObj) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (drawableObj) env->DeleteLocalRef(drawableObj);
+        return;
+    }
+
     rootWindow->id = env->GetIntField(rootWindowObj, cache.windowID);
     rootWindow->width = env->CallShortMethod(rootWindowObj, cache.windowGetWidth);
     rootWindow->height = env->CallShortMethod(rootWindowObj, cache.windowGetHeight);
@@ -61,7 +77,6 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     rootWindow->className = "";
     
     auto drawable = std::make_unique<struct Drawable>();
-    jobject drawableObj = env->CallObjectMethod(rootWindowObj, cache.windowGetContent);
     drawable->id = env->GetIntField(drawableObj, cache.drawableID);
     drawable->glTexture = nullptr;
     drawable->width = env->GetShortField(drawableObj, cache.drawableWidth);
@@ -72,10 +87,18 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     drawable->data = nullptr;
     drawable->isDirectContent = false;
     drawable->isDisplayX = false;
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        env->DeleteLocalRef(drawableObj);
+        return;
+    }
     drawable->drawableObj = env->NewGlobalRef(drawableObj);
-    rootWindow->drawable = std::move(drawable);
-    
     env->DeleteLocalRef(drawableObj);
+    if (env->ExceptionCheck() || !drawable->drawableObj) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return;
+    }
+    rootWindow->drawable = std::move(drawable);
     
     rootWindow->cursor = nullptr;
     rootWindow->parent = nullptr;
