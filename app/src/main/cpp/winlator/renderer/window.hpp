@@ -149,5 +149,5 @@ class WindowManager {
         void reparentWindow(Window *window, Window *parent);
         void setUnviewableWMClass(std::string className);
         std::string getUnviewableWMClass();
-        std::unordered_map<int, std::unique_ptr<struct Window>>& getWindowTree();
+
 };
