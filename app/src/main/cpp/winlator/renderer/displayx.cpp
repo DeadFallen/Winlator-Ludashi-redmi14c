@@ -714,12 +714,14 @@ void DisplayX::requestWindowUpdateOnWorker(Window *window) {
         return;
 
     auto drawable = window->drawable.get();
-    
+    if (!drawable) return;
+
     if (effectComposer->isSuitableForColorSwap(drawable))
         effectComposer->apply(drawable);
-        
+
     auto presentRequest = std::make_unique<PresentRequest>();
     presentRequest->drawable = window->hasExternalContents() ? window->externalContent : drawable;
+    if (!presentRequest->drawable) return;
     presentRequest->sync_fence = -1;
     presentRequest->presentId = UINT64_MAX;
     presentRequest->clientFd = -1;
@@ -853,7 +855,10 @@ void DisplayX::changeZOrder(Window *window) {
 }
 
 void DisplayX::updateCursor(Cursor *cursor) {
-    pfnASurfaceTransactionSetBuffer(cursorTransaction, cursorManager->control, cursor && (cursor->visible.load(std::memory_order_relaxed) && cursorVisible.load(std::memory_order_relaxed)) ? cursor->image->ahb : nullptr, -1);
+    const bool hasImage = cursor && cursor->image;
+    pfnASurfaceTransactionSetBuffer(cursorTransaction, cursorManager->control,
+        hasImage && cursor->visible.load(std::memory_order_relaxed) && cursorVisible.load(std::memory_order_relaxed)
+            ? cursor->image->ahb : nullptr, -1);
 }
 
 void DisplayX::createRootCursorControl() {
@@ -861,7 +866,7 @@ void DisplayX::createRootCursorControl() {
     
     auto rootCursor = cursorManager->getRootCursor();
     auto rootWindow = windowManager->getRootWindow();
-    if (!rootCursor || !rootWindow)
+    if (!rootCursor || !rootCursor->image || !rootWindow)
         return;
     
     cursorManager->control = pfnASurfaceControlCreate(rootWindow->control, "displayx");
@@ -873,7 +878,7 @@ void DisplayX::createRootCursorControl() {
 
 void DisplayX::showCursor() {
     auto rootCursor = cursorManager->getRootCursor();
-    if (!rootCursor)
+    if (!rootCursor || !rootCursor->image)
         return;
     
     pfnASurfaceTransactionSetBuffer(cursorTransaction, cursorManager->control, rootCursor->image->ahb, -1);
