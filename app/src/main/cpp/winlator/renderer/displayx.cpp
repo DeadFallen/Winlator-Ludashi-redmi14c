@@ -742,6 +742,7 @@ void DisplayX::queueCursorEvent(std::function<void()> func) {
     cursorLock.notify();
 }
 
+// Pair the predicate update with the condition-variable mutex to avoid lost wakeups.
 void DisplayX::requestCursorUpdate() {
     auto lock = cursorLock.lock();
     if (stopped || !cursorVisible.load(std::memory_order_relaxed))
