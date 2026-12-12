@@ -96,7 +96,6 @@ class EGLRenderer {
         std::unique_ptr<GLTexture> allocateTexture(int width, int height);
         std::unique_ptr<GLTexture> allocateTextureDirect(AHardwareBuffer* hardwareBuffer);
         void reallocateTexture(GLTexture *texture, int width, int height);
-        void reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* hardwareBuffer);
         void init();
         void createEGLSurface(ANativeWindow *window);
         void collectRenderableWindows(Window *window, int x, int y);
