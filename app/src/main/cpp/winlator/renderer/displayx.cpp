@@ -713,9 +713,14 @@ bool DisplayX::start() {
     return true;
 }
 void DisplayX::stop() {
-    ANativeWindow *oldWindow = native_window;
-    stopped = true;
-    ++frameGeneration;
+    ANativeWindow *oldWindow = nullptr;
+    {
+        auto lock = windowLock.lock();
+        oldWindow = native_window;
+        native_window = nullptr;
+        stopped = true;
+        ++frameGeneration;
+    }
     const uint64_t value = 1;
     if (stopFd >= 0) write(stopFd, &value, sizeof(value));
     windowLock.notify(); cursorLock.notify();
