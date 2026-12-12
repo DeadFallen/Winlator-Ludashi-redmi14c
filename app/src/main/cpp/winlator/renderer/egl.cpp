@@ -226,19 +226,20 @@ EGLBoolean EGLRenderer::drawFrame() {
     
     glClear(GL_COLOR_BUFFER_BIT);
         
+    const auto pointerPosition = cursorManager->pointer.getPosition();
     if (magnifierEnabled) {
         float pointerX = 0;
         float pointerY = 0;
         float magnifierZoom = !screenOffsetYRelativeToCursor ? this->magnifierZoom : 1.0f;
 
         if (magnifierZoom != 1.0f) {
-            pointerX = std::clamp(cursorManager->pointer.posX.load(std::memory_order_relaxed) * magnifierZoom - windowManager->getRootWindow()->width * 0.5f, 0.0f, windowManager->getRootWindow()->width * std::abs(1.0f - magnifierZoom));
+            pointerX = std::clamp(pointerPosition.first * magnifierZoom - windowManager->getRootWindow()->width * 0.5f, 0.0f, windowManager->getRootWindow()->width * std::abs(1.0f - magnifierZoom));
         }
 
         if (screenOffsetYRelativeToCursor || magnifierZoom != 1.0f) {
             float scaleY = magnifierZoom != 1.0f ? std::abs(1.0f - magnifierZoom) : 0.5f;
             float offsetY = windowManager->getRootWindow()->height * (screenOffsetYRelativeToCursor ? 0.25f : 0.5f);
-            pointerY = std::clamp(cursorManager->pointer.posY.load(std::memory_order_relaxed) * magnifierZoom - offsetY, 0.0f, windowManager->getRootWindow()->height * scaleY);
+            pointerY = std::clamp(pointerPosition.second * magnifierZoom - offsetY, 0.0f, windowManager->getRootWindow()->height * scaleY);
         }
         
         XForm::makeTransform(tmpXForm2, -pointerX, -pointerY, magnifierZoom, magnifierZoom, 0.0f);
@@ -247,7 +248,7 @@ EGLBoolean EGLRenderer::drawFrame() {
             int pointerY = 0;
             if (screenOffsetYRelativeToCursor) {
                 uint16_t halfScreenHeight = (uint16_t)(windowManager->getRootWindow()->height / 2);
-                pointerY = std::clamp<int>(cursorManager->pointer.posY.load(std::memory_order_relaxed) - halfScreenHeight / 2, 0, halfScreenHeight);
+                pointerY = std::clamp<int>(pointerPosition.second - halfScreenHeight / 2, 0, halfScreenHeight);
             }
             
             XForm::makeTransform(tmpXForm2, viewTransformation.sceneOffsetX, viewTransformation.sceneOffsetY - pointerY, viewTransformation.sceneScaleX, viewTransformation.sceneScaleY, 0.0f);
@@ -313,8 +314,9 @@ void EGLRenderer::renderCursor() {
     auto rootCursor = cursorManager->getRootCursor();
     auto rootWindow = windowManager->getRootWindow();
     if (!rootWindow || rootWindow->width <= 0 || rootWindow->height <= 0) return;
-    int x = std::clamp(cursorManager->pointer.posX.load(std::memory_order_relaxed), 0, rootWindow->width - 1);
-    int y = std::clamp(cursorManager->pointer.posY.load(std::memory_order_relaxed), 0, rootWindow->height - 1);
+    const auto cursorPosition = cursorManager->pointer.getPosition();
+    int x = std::clamp(cursorPosition.first, 0, rootWindow->width - 1);
+    int y = std::clamp(cursorPosition.second, 0, rootWindow->height - 1);
 
     if (cursor != nullptr) {
         if (cursor->visible.load(std::memory_order_relaxed) && cursor->image)
