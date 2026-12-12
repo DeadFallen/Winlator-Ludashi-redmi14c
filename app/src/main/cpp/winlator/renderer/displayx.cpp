@@ -987,7 +987,6 @@ void DisplayX::resizeRootWindow() {
 }
 
 void DisplayX::restoreControlState() {
-    const auto& windowTree = windowManager->getWindowTree();
     auto rootWindow = windowManager->getRootWindow();
     
     std::function<void(Window*)> restore = [&](Window* parent) {
