@@ -303,7 +303,8 @@ void DisplayX::networkThreadLoop() {
                 pending->colorSpace = swapchain->colorSpace; pending->presentMode = swapchain->presentMode; pending->clientFd = fd; pending->peer = peers.at(fd);
                 pending->hdr = swapchain->hdr; pending->hasHdr = swapchain->hasHdr;
                 presentRequests.push(std::move(pending), swapchain->presentMode != VK_PRESENT_MODE_FIFO_KHR);
-                if (xServer->isShowFPS.load(std::memory_order_relaxed))
+                if (networkEnv && xServer->xserverDisplayActivity &&
+                    xServer->isShowFPS.load(std::memory_order_relaxed))
                     networkEnv->CallVoidMethod(xServer->xserverDisplayActivity, cache->updateFrameRating, window->windowObj);
                 if (!presentRR || swapchain->presentMode == 2) windowLock.notify();
                 break;
