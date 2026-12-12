@@ -144,10 +144,6 @@ Window *WindowManager::getRootWindow() {
     return this->rootWindow;
 }
 
-std::unordered_map<int, std::unique_ptr<struct Window>>& WindowManager::getWindowTree() {
-    return this->windows;
-}
-
 void WindowManager::setUnviewableWMClass(std::string className) {
     auto lock = windowLock.lock();
     this->unviewableWMClass = std::move(className);
