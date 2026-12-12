@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <limits>
+#include <mutex>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -18,6 +19,25 @@ CursorManager cursorManager;
 EGLRenderer renderer;
 EffectComposer effectComposer;
 DisplayX displayX;
+
+namespace {
+std::mutex nativeLifecycleMutex;
+bool nativeStarted = false;
+
+struct LocalRefScope {
+    JNIEnv *env;
+    std::vector<jobject> refs;
+
+    explicit LocalRefScope(JNIEnv *env) : env(env) {}
+    jobject add(jobject ref) {
+        if (ref) refs.push_back(ref);
+        return ref;
+    }
+    ~LocalRefScope() {
+        for (jobject ref : refs) env->DeleteLocalRef(ref);
+    }
+};
+}
 
 extern "C" jint JNI_OnLoad(JavaVM* vm, void*) {
     if (!vm) return JNI_ERR;
@@ -35,14 +55,17 @@ extern "C" jint JNI_OnLoad(JavaVM* vm, void*) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, jobject context, jobject xServer) {
-    if (!context || !xServer) return;
-    jobject windowManagerObj = env->GetObjectField(xServer, cache.windowManager);
+    std::lock_guard<std::mutex> lifecycleLock(nativeLifecycleMutex);
+    if (nativeStarted || !context || !xServer) return;
+
+    LocalRefScope localRefs(env);
+    jobject windowManagerObj = localRefs.add(env->GetObjectField(xServer, cache.windowManager));
     if (env->ExceptionCheck() || !windowManagerObj) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         return;
     }
-    jobject inputDeviceManagerObj = env->GetObjectField(xServer, cache.inputDeviceManager);
-    jobject rootWindowObj = env->GetObjectField(windowManagerObj, cache.rootWindow);
+    jobject inputDeviceManagerObj = localRefs.add(env->GetObjectField(xServer, cache.inputDeviceManager));
+    jobject rootWindowObj = localRefs.add(env->GetObjectField(windowManagerObj, cache.rootWindow));
     if (env->ExceptionCheck() || !inputDeviceManagerObj || !rootWindowObj) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         return;
@@ -118,7 +141,6 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     if (env->ExceptionCheck() || !attributes) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         if (attributes) env->DeleteLocalRef(attributes);
-        env->DeleteLocalRef(rootWindowObj);
         return;
     }
     rootWindow->attributes = env->NewGlobalRef(attributes);
@@ -271,9 +293,6 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     xserver.xserverDisplayActivity = activityGlobal;
     xserver.isShowFPS.store(showFPS, std::memory_order_relaxed);
 
-    env->DeleteLocalRef(windowManagerObj);
-    env->DeleteLocalRef(inputDeviceManagerObj);
-    
     effectComposer.init();
 
     if (xserver.isDisplayX() && windowManager.getRootWindow()->drawable->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)
@@ -291,17 +310,66 @@ Java_com_winlator_cmod_widget_XServerView_nativeInit(JNIEnv *env, jobject thiz, 
     displayX.effectComposer = &effectComposer;
     
     if (xserver.isDisplayX()) {
-        displayX.setPerformanceMode(env->GetBooleanField(context, cache.performanceMode));
-        displayX.setPresentRR(env->GetBooleanField(context, cache.presentRR));
+        const jboolean performanceMode = env->GetBooleanField(context, cache.performanceMode);
+        const jboolean presentRR = env->GetBooleanField(context, cache.presentRR);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            windowManager.clear();
+            cursorManager.clear();
+            cache.deleteGlobalRef(xserver.windowManager);
+            cache.deleteGlobalRef(xserver.inputDeviceManager);
+            cache.deleteGlobalRef(xserver.xserver);
+            cache.deleteGlobalRef(xserver.xserverDisplayActivity);
+            xserver.windowManager = nullptr;
+            xserver.inputDeviceManager = nullptr;
+            xserver.xserver = nullptr;
+            xserver.xserverDisplayActivity = nullptr;
+            xserver.displayDriver.clear();
+            return;
+        }
+        displayX.setPerformanceMode(performanceMode);
+        displayX.setPresentRR(presentRR);
     }
     else {
-        renderer.setTextureFilter(env->GetIntField(context, cache.textureFilter));
+        const jint textureFilter = env->GetIntField(context, cache.textureFilter);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            windowManager.clear();
+            cursorManager.clear();
+            cache.deleteGlobalRef(xserver.windowManager);
+            cache.deleteGlobalRef(xserver.inputDeviceManager);
+            cache.deleteGlobalRef(xserver.xserver);
+            cache.deleteGlobalRef(xserver.xserverDisplayActivity);
+            xserver.windowManager = nullptr;
+            xserver.inputDeviceManager = nullptr;
+            xserver.xserver = nullptr;
+            xserver.xserverDisplayActivity = nullptr;
+            xserver.displayDriver.clear();
+            return;
+        }
+        renderer.setTextureFilter(textureFilter);
     }
-    
-    if (xserver.isDisplayX())
-        displayX.start();
-    else    
+
+    if (xserver.isDisplayX()) {
+        if (!displayX.start()) {
+            windowManager.clear();
+            cursorManager.clear();
+            cache.deleteGlobalRef(xserver.windowManager);
+            cache.deleteGlobalRef(xserver.inputDeviceManager);
+            cache.deleteGlobalRef(xserver.xserver);
+            cache.deleteGlobalRef(xserver.xserverDisplayActivity);
+            xserver.windowManager = nullptr;
+            xserver.inputDeviceManager = nullptr;
+            xserver.xserver = nullptr;
+            xserver.xserverDisplayActivity = nullptr;
+            xserver.displayDriver.clear();
+            return;
+        }
+    }
+    else {
         renderer.start();
+    }
+    nativeStarted = true;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -945,6 +1013,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeResume(JNIEnv *env, jobject thiz
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeStop(JNIEnv *env, jobject thiz) {
+    std::lock_guard<std::mutex> lifecycleLock(nativeLifecycleMutex);
+    if (!nativeStarted) return;
+
     if (xserver.isDisplayX())
         displayX.stop();
     else
@@ -966,6 +1037,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeStop(JNIEnv *env, jobject thiz) 
     xserver.displayDriver.clear();
     xserver.refreshRate = 0.0f;
     xserver.isShowFPS.store(false, std::memory_order_relaxed);
+    nativeStarted = false;
 }
 
 extern "C" JNIEXPORT void JNICALL
