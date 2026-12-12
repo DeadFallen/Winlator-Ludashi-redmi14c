@@ -32,10 +32,15 @@ void EGLRenderer::createSurface(ANativeWindow *window) {
 
 void EGLRenderer::destroySurface() {
     auto lock = renderLock.lock();
+    ANativeWindow *oldWindow = this->window;
     this->window = nullptr;
     state = State::DESTROY_SURFACE;
     renderLock.notify();
     renderLock.wait(lock, [&]{ return state == State::NONE; });
+    lock.unlock();
+
+    if (oldWindow)
+        ANativeWindow_release(oldWindow);
 }
 
 void EGLRenderer::changeSurface(int width, int height) {
@@ -110,6 +115,14 @@ void EGLRenderer::renderingThreadLoop() {
         
         if (stopped) {
             printf("Stopping renderingThread");
+            if (surface != EGL_NO_SURFACE) {
+                eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+                destroyEGLSurface();
+            }
+            if (window) {
+                ANativeWindow_release(window);
+                window = nullptr;
+            }
             if (attachedEnv) cache->vm->DetachCurrentThread();
             return;
         }
@@ -171,7 +184,11 @@ void EGLRenderer::renderingThreadLoop() {
             printf("Received state DESTROY_SURFACE");
             hasSurface = false;
             surfaceChanged = false;
-            badSurface = true;
+            if (surface != EGL_NO_SURFACE) {
+                eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+                destroyEGLSurface();
+            }
+            badSurface = false;
             renderLock.notify();
         }
             
