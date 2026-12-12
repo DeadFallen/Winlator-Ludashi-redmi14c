@@ -528,8 +528,8 @@ void EGLRenderer::createEGLSurface(ANativeWindow *window) {
 }
 
 void EGLRenderer::renderDrawable(GLTexture *texture, int length, float xform[], bool isFromWindow, bool swapColors, bool textureAlreadyBound) {
-    // This renderer owns the EGL context and keeps texture unit 0 active.
-    // Every draw binds its own texture, so unbinding after each quad is redundant.
+    // The renderer owns this EGL context and keeps texture unit 0 active.
+    // Uploads leave their texture bound for the immediately following draw.
     if (!textureAlreadyBound) glBindTexture(GL_TEXTURE_2D, texture->id);
     glUniform1fv(drawableShader->getUniformLoc("xform"), length, xform);
     glUniform1i(drawableShader->getUniformLoc("is_cursor"), isFromWindow ? 0 : 1);
