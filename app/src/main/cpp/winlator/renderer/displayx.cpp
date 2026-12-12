@@ -714,14 +714,14 @@ void DisplayX::requestWindowUpdateOnWorker(Window *window) {
         return;
 
     auto drawable = window->drawable.get();
-    if (!drawable) return;
-
-    if (effectComposer->isSuitableForColorSwap(drawable))
+    if (drawable && effectComposer->isSuitableForColorSwap(drawable))
         effectComposer->apply(drawable);
 
+    Drawable* presentDrawable = window->hasExternalContents() ? window->externalContent : drawable;
+    if (!presentDrawable) return;
+
     auto presentRequest = std::make_unique<PresentRequest>();
-    presentRequest->drawable = window->hasExternalContents() ? window->externalContent : drawable;
-    if (!presentRequest->drawable) return;
+    presentRequest->drawable = presentDrawable;
     presentRequest->sync_fence = -1;
     presentRequest->presentId = UINT64_MAX;
     presentRequest->clientFd = -1;
