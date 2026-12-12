@@ -136,6 +136,9 @@ class WindowManager {
         void changeZOrder(int stackMode, Window *window, Window *sibling);
         void disableAllDescendants(Window *window);
         Window *getWindow(int id);
+        uint64_t getWindowGeneration(int id);
+        jobject getWindowObjectLocal(JNIEnv *env, int id, uint64_t *generation, bool *inputOutput);
+        jobject getWindowAttributesLocal(JNIEnv *env, int id, uint64_t *generation);
         void addWindow(int id, std::unique_ptr<struct Window> window);
         void deleteWindow(Window *window);
         void clear();
