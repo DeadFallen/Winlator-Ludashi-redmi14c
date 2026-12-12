@@ -23,10 +23,13 @@ void CursorManager::clear() {
     control = nullptr;
 }
 
-void CursorManager::addCursor(int id, std::unique_ptr<struct Cursor> cursor) {
+bool CursorManager::addCursor(int id, std::unique_ptr<struct Cursor> cursor) {
+    if (!cursor) return false;
     auto lock = cursorLock.lock();
+    if (cursors.find(id) != cursors.end()) return false;
     pendingRemoval.erase(id);
-    this->cursors[id] = std::move(cursor);
+    cursors.emplace(id, std::move(cursor));
+    return true;
 }
 
 void CursorManager::removeCursor(JNIEnv *env, Cursor *cursor) {
