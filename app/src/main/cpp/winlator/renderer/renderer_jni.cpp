@@ -545,6 +545,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
         current->x = x;
         current->y = y;
 
+        bool drawableRefConsumed = false;
         if (resized && current->inputOutput && current->drawable) {
             if (newDrawableRef) {
                 jobject oldDrawableRef = current->drawable->drawableObj;
@@ -554,11 +555,14 @@ Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowGeometry(JNIEnv *env
                 current->drawable->height = height;
                 current->drawable->ahb = newAhb;
                 current->drawable->stride = newStride;
+                drawableRefConsumed = true;
                 cache.deleteGlobalRef(oldDrawableRef);
             }
             if (current->drawable->glTexture) current->drawable->glTexture->sizeChanged = true;
             if (current->drawable->composerTexture) current->drawable->composerTexture->sizeChanged = true;
         }
+        if (newDrawableRef && !drawableRefConsumed)
+            cache.deleteGlobalRef(newDrawableRef);
 
         if (useDisplayX) {
             displayX.changeGeometry(current, resized);
