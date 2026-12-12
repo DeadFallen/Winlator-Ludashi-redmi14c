@@ -698,6 +698,10 @@ void DisplayX::queueWindowEvent(std::function<void()> func) {
 
 void DisplayX::requestWindowUpdate(Window *window) {
     auto lock = windowLock.lock();
+    requestWindowUpdateOnWorker(window);
+}
+
+void DisplayX::requestWindowUpdateOnWorker(Window *window) {
     
     if (!window || window->isHidden())
         return;
