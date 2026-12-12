@@ -704,6 +704,10 @@ void DisplayX::requestWindowUpdate(Window *window) {
     requestWindowUpdateOnWorker(window);
 }
 
+void DisplayX::removeDrawableRequestsOnWorker(Drawable *drawable) {
+    presentRequests.removeDrawable(drawable);
+}
+
 void DisplayX::requestWindowUpdateOnWorker(Window *window) {
     
     if (!window || window->isHidden())
