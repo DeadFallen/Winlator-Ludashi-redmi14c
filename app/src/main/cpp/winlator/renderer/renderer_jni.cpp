@@ -577,14 +577,23 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeUpdateWindowContent(jint id) {
     auto window = windowManager.getWindow(id);
     if (!window) return;
-    
-    window->hasContent = true;
-    
+    const uint64_t windowGeneration = window->generation;
+
     if (xserver.isDisplayX()) {
-        displayX.requestWindowUpdate(window);
-    }    
-    else
+        displayX.queueWindowEvent([id, windowGeneration] {
+            auto current = windowManager.getWindow(id);
+            if (!current || current->generation != windowGeneration) return;
+            current->hasContent = true;
+            displayX.requestWindowUpdateOnWorker(current);
+        });
+    } else {
+        renderer.queueEvent([id, windowGeneration] {
+            auto current = windowManager.getWindow(id);
+            if (current && current->generation == windowGeneration)
+                current->hasContent = true;
+        });
         renderer.requestRenderer();
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -738,8 +747,9 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jobject thiz, jint windowId, jobject drawableObj) {
     auto window = windowManager.getWindow(windowId);
     if (!window) return;
-    
-    auto drawable = std::make_unique<struct Drawable>();
+    const uint64_t windowGeneration = window->generation;
+
+    auto drawable = std::make_unique<Drawable>();
     drawable->id = env->GetIntField(drawableObj, cache.drawableID);
     drawable->glTexture = nullptr;
     drawable->width = env->GetShortField(drawableObj, cache.drawableWidth);
@@ -751,40 +761,74 @@ Java_com_winlator_cmod_widget_XServerView_nativeAddDirectContent(JNIEnv *env, jo
     drawable->isDirectContent = true;
     drawable->isDisplayX = false;
     drawable->drawableObj = env->NewGlobalRef(drawableObj);
-    
-    if (window->parent) window->parent->surface = window;
-    window->externalContent = nullptr;
-    window->directContents[drawable->id] = std::move(drawable);
+
+    auto pendingDrawable = std::make_shared<std::unique_ptr<Drawable>>(std::move(drawable));
+    auto addContent = [windowId, windowGeneration, pendingDrawable] {
+        auto current = windowManager.getWindow(windowId);
+        if (!current || current->generation != windowGeneration || !*pendingDrawable) return;
+        auto content = std::move(*pendingDrawable);
+        if (current->parent) current->parent->surface = current;
+        current->externalContent = nullptr;
+        current->directContents[content->id] = std::move(content);
+    };
+
+    if (xserver.isDisplayX()) {
+        displayX.queueWindowEvent([addContent] { addContent(); });
+    } else {
+        renderer.queueEvent([addContent] { addContent(); });
+        renderer.requestRenderer();
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeUpdateDirectContent(jint windowId, jint drawableId) {
     auto window = windowManager.getWindow(windowId);
     if (!window) return;
-    
-    auto directContent = window->directContents[drawableId].get();
-    if (!directContent) return;
-    
-    window->externalContent = directContent;
-    
-    if (xserver.isDisplayX())
-        displayX.requestWindowUpdate(window);
-    else    
+    const uint64_t windowGeneration = window->generation;
+
+    auto updateContent = [windowId, windowGeneration, drawableId](bool useDisplayX) {
+        auto current = windowManager.getWindow(windowId);
+        if (!current || current->generation != windowGeneration) return;
+        auto it = current->directContents.find(drawableId);
+        if (it == current->directContents.end() || !it->second) return;
+        current->externalContent = it->second.get();
+        if (useDisplayX)
+            displayX.requestWindowUpdateOnWorker(current);
+    };
+
+    if (xserver.isDisplayX()) {
+        displayX.queueWindowEvent([updateContent] { updateContent(true); });
+    } else {
+        renderer.queueEvent([updateContent] { updateContent(false); });
         renderer.requestRenderer();
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeRemoveDirectContent(JNIEnv *env, jclass obj, jint windowId, jint drawableId) {
     auto window = windowManager.getWindow(windowId);
     if (!window) return;
-    
-    auto it = window->directContents.find(drawableId);
-    if (it == window->directContents.end()) return;
+    const uint64_t windowGeneration = window->generation;
 
-    if (window->externalContent == it->second.get())
-        window->externalContent = nullptr;
+    auto removeContent = [windowId, windowGeneration, drawableId](bool useDisplayX) {
+        auto current = windowManager.getWindow(windowId);
+        if (!current || current->generation != windowGeneration) return;
+        auto it = current->directContents.find(drawableId);
+        if (it == current->directContents.end()) return;
 
-    window->directContents.erase(it);
+        if (current->externalContent == it->second.get())
+            current->externalContent = nullptr;
+        if (!useDisplayX && it->second->glTexture)
+            renderer.destroyTexture(it->second->glTexture.get());
+        current->directContents.erase(it);
+    };
+
+    if (xserver.isDisplayX()) {
+        displayX.queueWindowEvent([removeContent] { removeContent(true); });
+    } else {
+        renderer.queueEvent([removeContent] { removeContent(false); });
+        renderer.requestRenderer();
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
