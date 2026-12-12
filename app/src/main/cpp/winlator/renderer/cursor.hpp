@@ -10,6 +10,9 @@
 #include "renderer_jni.hpp"
 
 struct Cursor {
+    inline static std::atomic<uint64_t> nextGeneration{1};
+    uint64_t generation{nextGeneration.fetch_add(1, std::memory_order_relaxed)};
+
     ~Cursor() {
         cache.deleteGlobalRef(cursorObj);
         cursorObj = nullptr;
@@ -65,5 +68,6 @@ class CursorManager {
         void removeCursor(JNIEnv *env, Cursor *cursor);
         void clear();
         bool markCursorForRemoval(int id);
+        uint64_t setCursorVisible(int id, bool visible);
         Cursor *getCursor(int id);
 };
