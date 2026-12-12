@@ -770,44 +770,50 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetCompositeRedirected(JNIEnv *e
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_criticalCompositeRedirect(jint srcDrawableId, jint dstDrawableId, jshort dstX, jshort dstY) {
     auto srcWindow = windowManager.getWindow(srcDrawableId);
-    if (!srcWindow) return;
-    
     auto dstWindow = windowManager.getWindow(dstDrawableId);
-    if (!dstWindow) return;
-    
-    if (!srcWindow->isAncestorOf(dstWindow)) {
+    if (!srcWindow || !dstWindow) return;
+
+    const uint64_t srcGeneration = srcWindow->generation;
+    const uint64_t dstGeneration = dstWindow->generation;
+    auto updateComposite = [srcDrawableId, dstDrawableId, srcGeneration, dstGeneration, dstX, dstY](bool useDisplayX) {
+        auto src = windowManager.getWindow(srcDrawableId);
+        auto dst = windowManager.getWindow(dstDrawableId);
+        if (!src || !dst || src->generation != srcGeneration || dst->generation != dstGeneration)
+            return;
+        if (src->isAncestorOf(dst))
+            return;
+
+        auto sibling = src->getWindowSibling(dst);
+        if (!sibling) return;
+
         bool positionChanged = false;
         bool zOrderChanged = false;
-        
-        auto sibling = srcWindow->getWindowSibling(dstWindow);
-        if (!sibling) return;
-        
-        int posX = dstWindow->x + dstX;
-        int posY = dstWindow->y + dstY;
-        
+        const int posX = dst->x + dstX;
+        const int posY = dst->y + dstY;
         if (sibling->x != posX || sibling->y != posY) {
             sibling->x = posX;
             sibling->y = posY;
             positionChanged = true;
         }
-        
-        if (sibling->z_order <= dstWindow->z_order) {
-            windowManager.changeZOrder(1, sibling, dstWindow);
+        if (sibling->z_order <= dst->z_order) {
+            windowManager.changeZOrder(1, sibling, dst);
             zOrderChanged = true;
-        }    
-        
-        const int siblingId = sibling->id;
-        const uint64_t siblingGeneration = sibling->generation;
-        if (xserver.isDisplayX()) {
-            if (positionChanged) displayX.queueWindowEvent([siblingId, siblingGeneration] { auto current = windowManager.getWindow(siblingId); if (current && current->generation == siblingGeneration) displayX.changeGeometry(current, false); });
-            if (zOrderChanged) displayX.queueWindowEvent([siblingId, siblingGeneration] { auto current = windowManager.getWindow(siblingId); if (current && current->generation == siblingGeneration) displayX.changeZOrder(current); });
-        }     
-        else {
-            if (positionChanged || zOrderChanged)  {
-                renderer.queueEvent([siblingId, siblingGeneration]{ auto current = windowManager.getWindow(siblingId); if (current && current->generation == siblingGeneration) renderer.updateWindowPosition(current); });
-                renderer.queueEvent([]{ renderer.updateScene(); });
-            }    
         }
+
+        if (useDisplayX) {
+            if (positionChanged) displayX.changeGeometry(sibling, false);
+            if (zOrderChanged) displayX.changeZOrder(sibling);
+        } else if (positionChanged || zOrderChanged) {
+            renderer.updateWindowPosition(sibling);
+            renderer.updateScene();
+        }
+    };
+
+    if (xserver.isDisplayX()) {
+        displayX.queueWindowEvent([updateComposite] { updateComposite(true); });
+    } else {
+        renderer.queueEvent([updateComposite] { updateComposite(false); });
+        renderer.requestRenderer();
     }
 }
 
