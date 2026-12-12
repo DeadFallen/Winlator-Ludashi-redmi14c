@@ -894,6 +894,7 @@ Java_com_winlator_cmod_widget_XServerView_nativeRemoveDirectContent(JNIEnv *env,
         auto it = current->directContents.find(drawableId);
         if (it == current->directContents.end()) return;
         if (current->externalContent == it->second.get()) current->externalContent = nullptr;
+        if (useDisplayX) displayX.removeDrawableRequestsOnWorker(it->second.get());
         if (!useDisplayX && it->second->glTexture)
             renderer.destroyTexture(it->second->glTexture.get());
         current->directContents.erase(it);
