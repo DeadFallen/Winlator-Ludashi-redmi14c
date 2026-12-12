@@ -899,7 +899,9 @@ Java_com_winlator_cmod_widget_XServerView_nativeSetWindowClassName(JNIEnv *env, 
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeCreateSurface(JNIEnv *env, jobject thiz, jobject surface) {
+    if (!surface) return;
     ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
+    if (!window) return;
     if (xserver.isDisplayX())
         displayX.createSurface(window);
     else      
