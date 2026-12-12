@@ -677,14 +677,34 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_winlator_cmod_widget_XServerView_nativeSetWindowClassName(JNIEnv *env, jobject thiz, jint id, jstring className) {
     auto window = windowManager.getWindow(id);
     if (!window) return;
-    
+
     const char *chars = env->GetStringUTFChars(className, nullptr);
-    std::string str(chars);
+    if (!chars) return;
+    std::string value(chars);
     env->ReleaseStringUTFChars(className, chars);
-    window->className = str;
-    window->enabled = env->CallBooleanMethod(window->attributes, cache.windowAttributesIsEnabled);
-    if (xserver.isDisplayX() && window->mapped && window->drawable)
-        displayX.requestWindowUpdate(window);
+    const jboolean enabled = env->CallBooleanMethod(window->attributes, cache.windowAttributesIsEnabled);
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return; }
+    const uint64_t windowGeneration = window->generation;
+
+    if (xserver.isDisplayX()) {
+        displayX.queueWindowEvent([id, windowGeneration, value, enabled] {
+            auto current = windowManager.getWindow(id);
+            if (!current || current->generation != windowGeneration) return;
+            current->className = value;
+            current->enabled = enabled;
+            if (current->mapped && current->drawable)
+                displayX.requestWindowUpdateOnWorker(current);
+        });
+    } else {
+        renderer.queueEvent([id, windowGeneration, value, enabled] {
+            auto current = windowManager.getWindow(id);
+            if (!current || current->generation != windowGeneration) return;
+            current->className = value;
+            current->enabled = enabled;
+            renderer.updateScene();
+        });
+        renderer.requestRenderer();
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
