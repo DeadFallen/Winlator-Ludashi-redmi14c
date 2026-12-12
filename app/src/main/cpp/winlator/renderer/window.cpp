@@ -57,6 +57,29 @@ Window* WindowManager::getWindow(int id) {
     return it->second.get();
 }
 
+uint64_t WindowManager::getWindowGeneration(int id) {
+    auto lock = windowLock.lock();
+    auto it = windows.find(id);
+    return it == windows.end() ? 0 : it->second->generation;
+}
+
+jobject WindowManager::getWindowObjectLocal(JNIEnv *env, int id, uint64_t *generation, bool *inputOutput) {
+    auto lock = windowLock.lock();
+    auto it = windows.find(id);
+    if (it == windows.end()) return nullptr;
+    if (generation) *generation = it->second->generation;
+    if (inputOutput) *inputOutput = it->second->inputOutput;
+    return env->NewLocalRef(it->second->windowObj);
+}
+
+jobject WindowManager::getWindowAttributesLocal(JNIEnv *env, int id, uint64_t *generation) {
+    auto lock = windowLock.lock();
+    auto it = windows.find(id);
+    if (it == windows.end()) return nullptr;
+    if (generation) *generation = it->second->generation;
+    return env->NewLocalRef(it->second->attributes);
+}
+
 void WindowManager::deleteWindow(Window *window) {
     for (auto childCopy = window->children; auto& child : childCopy)
         deleteWindow(child);
