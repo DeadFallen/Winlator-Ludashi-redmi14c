@@ -20,11 +20,16 @@ EffectComposer effectComposer;
 DisplayX displayX;
 
 extern "C" jint JNI_OnLoad(JavaVM* vm, void*) {
+    if (!vm) return JNI_ERR;
+
     JNIEnv* env = nullptr;
-    jint result = vm->GetEnv((void**)&env, JNI_VERSION_1_6);
-    
-    cache.init(vm, env);
-    
+    const jint result = vm->GetEnv((void**)&env, JNI_VERSION_1_6);
+    if (result != JNI_OK || !env)
+        return JNI_ERR;
+
+    if (!cache.init(vm, env))
+        return JNI_ERR;
+
     return JNI_VERSION_1_6;
 }
 
