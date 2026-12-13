@@ -2018,10 +2018,15 @@ void VulkanRendererContext::renderFrame() {
 
         if (treeDirty) { rebuildRenderListFromTree(); treeDirty = false; }
 
-        // The current frame-slot fence was waited above. Stage pending CPU
-        // pixels only now, so no in-flight GPU copy can observe a CPU write.
-        for (auto& entry : texMap) {
-            WinTex& wt = entry.second;
+        // The current frame-slot fence was waited above. Upload only textures
+        // that are actually visible in this frame; hidden textures retain their
+        // pending CPU pixels until they become drawable.
+        frameDraws.clear();
+        for (auto& re:renderList) {
+            auto it=texMap.find(re.id);
+            if (it==texMap.end()) continue;
+            WinTex& wt=it->second;
+            if (wt.ds==VK_NULL_HANDLE) continue;
             if (wt.pendingDirty && !wt.isAHB && wt.mapped[currentFrame]) {
                 memcpy(wt.mapped[currentFrame], wt.pendingPixels.data(),
                        std::min<size_t>(wt.pendingPixels.size(), (size_t)wt.cap));
@@ -2029,14 +2034,6 @@ void VulkanRendererContext::renderFrame() {
                 wt.pendingDirty = false;
                 wt.dirty[currentFrame] = true;
             }
-        }
-
-        frameDraws.clear();
-        for (auto& re:renderList) {
-            auto it=texMap.find(re.id);
-            if (it==texMap.end()) continue;
-            WinTex& wt=it->second;
-            if (wt.ds==VK_NULL_HANDLE) continue;
             DrawEntry de{wt.img,wt.ds,VK_NULL_HANDLE,re.x,re.y,wt.w,wt.h};
             de.isAHB=wt.isAHB;
             if (wt.isAHB) {
