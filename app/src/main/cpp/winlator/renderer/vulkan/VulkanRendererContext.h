@@ -1,6 +1,7 @@
 #pragma once
 #include <vulkan/vulkan.h>
 #include <array>
+#include <vector>
 #include <list>
 #ifdef LUDASHI_NATIVE_X11
 #include "native_composition.h"
