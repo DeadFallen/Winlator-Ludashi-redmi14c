@@ -327,18 +327,17 @@ EGLBoolean EGLRenderer::drawFrame() {
     
 void EGLRenderer::renderWindows() {
     for (const auto& renderableWindow : renderableWindows) {
-        if (renderableWindow == nullptr) continue;
         
-        auto window = renderableWindow->window;
+        auto window = renderableWindow.window;
         if (!window) continue;
         if (!window->hasContent && !window->hasExternalContents()) continue;
         if (window->isHidden()) continue;
         
             
         if (window->hasExternalContents())
-            renderDrawable(window->externalContent, renderableWindow->rootX, renderableWindow->rootY, true);
+            renderDrawable(window->externalContent, renderableWindow.rootX, renderableWindow.rootY, true);
         else
-            renderDrawable(window->drawable.get(), renderableWindow->rootX, renderableWindow->rootY, true);
+            renderDrawable(window->drawable.get(), renderableWindow.rootX, renderableWindow.rootY, true);
     }
 }
 
@@ -424,11 +423,7 @@ void EGLRenderer::collectRenderableWindows(Window *window, int x, int y) {
         bool renderable = window->width > 1 && window->height > 1;
 
         if (viewable && renderable) {
-            auto renderableWindow = std::make_unique<struct RenderableWindow>();
-            renderableWindow->rootX = x;
-            renderableWindow->rootY = y;
-            renderableWindow->window = window;
-            renderableWindows.push_back(std::move(renderableWindow));
+            renderableWindows.push_back({x, y, window});
         }    
     }
 
@@ -439,9 +434,9 @@ void EGLRenderer::collectRenderableWindows(Window *window, int x, int y) {
 
 void EGLRenderer::updateWindowPosition(Window* window) {
     for (auto& renderableWindow : renderableWindows) {
-        if (renderableWindow->window == window) {
-            renderableWindow->rootX = window->getRootX();
-            renderableWindow->rootY = window->getRootY();
+        if (renderableWindow.window == window) {
+            renderableWindow.rootX = window->getRootX();
+            renderableWindow.rootY = window->getRootY();
             break;
         }
     }
