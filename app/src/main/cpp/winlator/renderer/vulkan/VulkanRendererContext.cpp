@@ -1340,9 +1340,16 @@ bool VulkanRendererContext::createWinTexResources(WinTex& wt, int w, int h) {
     VkWriteDescriptorSet wr{}; wr.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; wr.dstSet=wt.ds; wr.dstBinding=0; wr.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; wr.descriptorCount=1; wr.pImageInfo=&dii;
     vk_.UpdateDescriptorSets(device,1,&wr,0,nullptr);
     VkDeviceSize stgSz=(VkDeviceSize)w*h*4;
-    createBuffer(stgSz,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,wt.stg,wt.stgMem);
-    vk_.MapMemory(device,wt.stgMem,0,stgSz,0,&wt.mapped);
+    for (uint32_t slot=0; slot<MAX_FRAMES_IN_FLIGHT; ++slot) {
+        createBuffer(stgSz,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            wt.stg[slot],wt.stgMem[slot]);
+        if (vk_.MapMemory(device,wt.stgMem[slot],0,stgSz,0,&wt.mapped[slot])!=VK_SUCCESS ||
+            !wt.mapped[slot]) {
+            destroyWinTex(wt);
+            return false;
+        }
+    }
     wt.cap=stgSz; wt.w=w; wt.h=h; wt.needsTransition=true;
     return true;
 }
@@ -1454,7 +1461,7 @@ bool VulkanRendererContext::importAHBToWinTex(WinTex& wt, AHardwareBuffer* ahb) 
 
 void VulkanRendererContext::destroyWinTex(WinTex& wt) {
     if (wt.isAHB) { wt = {}; return; }
-    if (wt.img!=VK_NULL_HANDLE || wt.stg!=VK_NULL_HANDLE) {
+    if (wt.img!=VK_NULL_HANDLE || std::any_of(wt.stg.begin(),wt.stg.end(),[](VkBuffer b){return b!=VK_NULL_HANDLE;})) {
         WinTex deferred = wt;
         deferred.isAHB = false;
         deleteQueue.push_back({deferred, pendingFrameSerial ? pendingFrameSerial : submittedSerial, nullptr});
@@ -1538,10 +1545,13 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
             ahbTransitions.push_back(b);
         } else if (!d.isAHB && (d.needsTransition || d.upload!=VK_NULL_HANDLE)) {
             VkImageMemoryBarrier b{}; b.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            b.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED; b.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            const bool firstUpload = d.needsTransition;
+            b.oldLayout=firstUpload ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            b.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
             b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
             b.image=d.img; b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
-            b.srcAccessMask=0; b.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+            b.srcAccessMask=firstUpload ? 0 : VK_ACCESS_SHADER_READ_BIT;
+            b.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
             preUpload.push_back(b);
             b.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; b.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             b.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; b.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
@@ -1553,7 +1563,7 @@ void VulkanRendererContext::recordCmdBuf(VkCommandBuffer cb, uint32_t imgIdx,
         vk_.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
             0, 0, nullptr, 0, nullptr, (uint32_t)ahbTransitions.size(), ahbTransitions.data());
     if (!preUpload.empty())
-        vk_.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        vk_.CmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
             0, 0, nullptr, 0, nullptr, (uint32_t)preUpload.size(), preUpload.data());
 
     for (auto& d : draws) {
@@ -1743,7 +1753,10 @@ void VulkanRendererContext::destroyTexNow(RetiredTex& retired) {
     if (wt.view!=VK_NULL_HANDLE) vk_.DestroyImageView(device,wt.view,nullptr);
     if (wt.img !=VK_NULL_HANDLE) vk_.DestroyImage(device,wt.img,nullptr);
     if (wt.mem !=VK_NULL_HANDLE) vk_.FreeMemory(device,wt.mem,nullptr);
-    if (wt.stg !=VK_NULL_HANDLE){vk_.DestroyBuffer(device,wt.stg,nullptr);vk_.FreeMemory(device,wt.stgMem,nullptr);}
+    for (uint32_t slot=0; slot<MAX_FRAMES_IN_FLIGHT; ++slot) {
+        if (wt.stg[slot]!=VK_NULL_HANDLE) vk_.DestroyBuffer(device,wt.stg[slot],nullptr);
+        if (wt.stgMem[slot]!=VK_NULL_HANDLE) vk_.FreeMemory(device,wt.stgMem[slot],nullptr);
+    }
     if (retired.ahb) AHardwareBuffer_release(retired.ahb);
 }
 
@@ -2005,6 +2018,19 @@ void VulkanRendererContext::renderFrame() {
 
         if (treeDirty) { rebuildRenderListFromTree(); treeDirty = false; }
 
+        // The current frame-slot fence was waited above. Stage pending CPU
+        // pixels only now, so no in-flight GPU copy can observe a CPU write.
+        for (auto& entry : texMap) {
+            WinTex& wt = entry.second;
+            if (wt.pendingDirty && !wt.isAHB && wt.mapped[currentFrame]) {
+                memcpy(wt.mapped[currentFrame], wt.pendingPixels.data(),
+                       std::min<size_t>(wt.pendingPixels.size(), (size_t)wt.cap));
+                wt.pendingPixels.clear();
+                wt.pendingDirty = false;
+                wt.dirty[currentFrame] = true;
+            }
+        }
+
         frameDraws.clear();
         for (auto& re:renderList) {
             auto it=texMap.find(re.id);
@@ -2028,8 +2054,7 @@ void VulkanRendererContext::renderFrame() {
                 de.needsTransition=true;
                 pendingTex.push_back({re.id,wt.img});
             }
-            if (wt.dirty && !wt.isAHB && wt.stg!=VK_NULL_HANDLE) { de.upload=wt.stg; wt.dirty=false; }
-            else if (wt.isAHB) { wt.dirty=false; }
+            if (wt.dirty[currentFrame] && !wt.isAHB && wt.stg[currentFrame]!=VK_NULL_HANDLE) { de.upload=wt.stg[currentFrame]; wt.dirty[currentFrame]=false; }
             frameDraws.push_back(de);
         }
 
@@ -2403,7 +2428,6 @@ void VulkanRendererContext::updateCursorImage(void* px, short w, short h, short 
 
 void VulkanRendererContext::updateWindowContent(int64_t id, void* px, short w, short h, short stride, int, int) {
     if (!px||w<=0||h<=0) return;
-    void* mapped=nullptr;
     {
         std::lock_guard<std::mutex> lk(renderMutex);
         WinTex& wt=texMap[id];
@@ -2412,19 +2436,18 @@ void VulkanRendererContext::updateWindowContent(int64_t id, void* px, short w, s
             if (wt.img!=VK_NULL_HANDLE) destroyWinTex(wt);
             if (!createWinTexResources(wt,w,h)) { texMap.erase(id); return; }
         }
-        mapped=wt.mapped;
-    }
-    if (!mapped) return;
-    const size_t dstPitch=(size_t)w*4;
-    const int32_t srcStride=stride>0?stride:w;
-    uint32_t* src2=static_cast<uint32_t*>(px);
-    uint8_t*  dst2=static_cast<uint8_t*>(mapped);
-    for (int row=0;row<h;++row)
-        memcpy(dst2+(size_t)row*dstPitch, &src2[(size_t)row*srcStride], (size_t)w*4);
-    {
-        std::lock_guard<std::mutex> lk(renderMutex);
-        auto it=texMap.find(id);
-        if (it!=texMap.end()) it->second.dirty=true;
+
+        // Keep producer writes in CPU-owned memory. Vulkan reads only a
+        // frame-slot staging buffer after that slot's fence has completed.
+        const size_t dstPitch=(size_t)w*4;
+        const int32_t srcStride=stride>0?stride:w;
+        const size_t total=dstPitch*(size_t)h;
+        wt.pendingPixels.resize(total);
+        const uint8_t* src=reinterpret_cast<const uint8_t*>(px);
+        for (int row=0;row<h;++row)
+            memcpy(wt.pendingPixels.data()+(size_t)row*dstPitch,
+                   src+(size_t)row*(size_t)srcStride*4, dstPitch);
+        wt.pendingDirty=true;
 #ifndef LUDASHI_NATIVE_X11
         if (frameGenRequested && frameGenEngine == 1)
             frameGenSourceFrames.store(wfgPendingSourceFrames.load(std::memory_order_relaxed),
