@@ -2203,6 +2203,16 @@ void VulkanRendererContext::renderFrame() {
     if (submitResult!=VK_SUCCESS) {
         { std::lock_guard<std::mutex> lk(renderMutex);
           pendingFrameSerial=0;
+          // A failed submit did not consume these staging uploads. Keep them
+          // dirty so the same frame slot retries after swapchain recreation.
+          for (const auto& draw : frameDraws) {
+              if (draw.upload == VK_NULL_HANDLE) continue;
+              for (auto& entry : texMap) {
+                  WinTex& wt = entry.second;
+                  if (wt.stg[currentFrame] == draw.upload)
+                      wt.dirty[currentFrame] = true;
+              }
+          }
           if (hasCurUpload) isCursorImageDirty.store(true);
         }
         vk_.DestroyFence(device,inFlightFences[currentFrame],nullptr);
