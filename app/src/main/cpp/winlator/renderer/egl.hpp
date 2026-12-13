@@ -66,7 +66,7 @@ class EGLRenderer {
         EGLContext context = EGL_NO_CONTEXT;
         DrawableShader *drawableShader;
         ANativeWindow *window;
-        std::vector<std::unique_ptr<struct RenderableWindow>> renderableWindows;
+        std::vector<RenderableWindow> renderableWindows;
         std::thread renderingThread;
         ViewTransformation viewTransformation;
         int surfaceWidth;
