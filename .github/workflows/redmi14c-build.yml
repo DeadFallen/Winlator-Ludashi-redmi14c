@@ -104,9 +104,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --connect-timeout 15 --max-time 45 \\
-            "https://maven-central-eu.storage-download.googleapis.com/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.pom" \\
-            -o /dev/null
+          curl --fail --silent --show-error --connect-timeout 15 --max-time 45 "https://maven-central-eu.storage-download.googleapis.com/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.pom" -o /dev/null
 
       - name: Build Debug APK
         shell: bash
