@@ -237,7 +237,8 @@ android {
         // External native build from Winlator
         externalNativeBuild {
             cmake {
-                cppFlags ''
+                // Keep native C++ renderers optimized even in the CI debug APK.
+                cppFlags '-O2'
             }
         }
 
