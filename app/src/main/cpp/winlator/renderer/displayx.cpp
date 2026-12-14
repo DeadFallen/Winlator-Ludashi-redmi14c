@@ -955,21 +955,21 @@ void DisplayX::destroyWindow(int id) {
 }
 
 void DisplayX::mapWindow(Window *window) {
-    if (!window->control)
+    if (!window || !window->control)
         return;
     
     pfnASurfaceTransactionSetVisibility(windowTransaction, window->control, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
 }
 
 void DisplayX::unmapWindow(Window *window) {
-    if (!window->control)
+    if (!window || !window->control)
         return;
     
     pfnASurfaceTransactionSetVisibility(windowTransaction, window->control, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
 }
 
 void DisplayX::changeGeometry(Window *window, bool resized) {
-    if (!window->control)
+    if (!window || !window->control)
         return;
     
     if (resized)
@@ -991,10 +991,12 @@ void DisplayX::changeGeometry(Window *window, bool resized) {
 }
 
 void DisplayX::changeZOrder(Window *window) {
+    if (!window || !window->control) return;
     pfnASurfaceTransactionSetZOrder(windowTransaction, window->control, window->z_order);
 }
 
 void DisplayX::updateCursor(Cursor *cursor) {
+    if (!cursorManager->control) return;
     const bool hasImage = cursor && cursor->image;
     pfnASurfaceTransactionSetBuffer(cursorTransaction, cursorManager->control,
         hasImage && cursor->visible.load(std::memory_order_relaxed) && cursorVisible.load(std::memory_order_relaxed)
@@ -1006,9 +1008,9 @@ void DisplayX::createRootCursorControl() {
     
     auto rootCursor = cursorManager->getRootCursor();
     auto rootWindow = windowManager->getRootWindow();
-    if (!rootCursor || !rootCursor->image || !rootWindow)
+    if (!rootCursor || !rootCursor->image || !rootWindow || !rootWindow->control)
         return;
-    
+
     cursorManager->control = pfnASurfaceControlCreate(rootWindow->control, "displayx");
     if (!cursorManager->control) return;
     pfnASurfaceTransactionSetBufferTransparency(cursorTransaction, cursorManager->control, ASURFACE_TRANSACTION_TRANSPARENCY_TRANSLUCENT);
@@ -1018,7 +1020,7 @@ void DisplayX::createRootCursorControl() {
 
 void DisplayX::showCursor() {
     auto rootCursor = cursorManager->getRootCursor();
-    if (!rootCursor || !rootCursor->image)
+    if (!cursorManager->control || !rootCursor || !rootCursor->image)
         return;
     
     pfnASurfaceTransactionSetBuffer(cursorTransaction, cursorManager->control, rootCursor->image->ahb, -1);
@@ -1027,7 +1029,7 @@ void DisplayX::showCursor() {
 }
 
 void DisplayX::reparentWindow(Window *window, Window *parent) {
-    if (!window->control)
+    if (!window || !parent || !window->control || !parent->control)
         return;
     
     pfnASurfaceTransactionReparent(windowTransaction, window->control, parent->control);
@@ -1079,8 +1081,7 @@ void DisplayX::destroyRootWindowControl() {
 }
 
 void DisplayX::destroyRootCursorControl() {
-    auto rootCursor = cursorManager->getRootCursor();
-    if (!rootCursor || !cursorManager->control)
+    if (!cursorManager->control)
         return;
     
 
@@ -1092,8 +1093,12 @@ void DisplayX::resizeRootWindow() {
     auto rootWindow = windowManager->getRootWindow();
     if (!rootWindow)
         return;
-    
+
     viewTransformation.update(surfaceWidth, surfaceHeight, rootWindow->width, rootWindow->height);
+    if (!rootWindow->control || !rootWindow->drawable ||
+        surfaceWidth <= 0 || surfaceHeight <= 0 ||
+        rootWindow->width <= 0 || rootWindow->height <= 0)
+        return;
     
     ARect src{};
     ARect dst{};
@@ -1128,7 +1133,8 @@ void DisplayX::resizeRootWindow() {
 
 void DisplayX::restoreControlState() {
     auto rootWindow = windowManager->getRootWindow();
-    
+    if (!rootWindow) return;
+
     std::function<void(Window*)> restore = [&](Window* parent) {
         for (auto* window : parent->children) {
             createWindowControlLocked(window);
@@ -1170,9 +1176,13 @@ void DisplayX::toggleFullscreenOnWorker() {
     auto rootWindow = windowManager->getRootWindow();
     if (!rootWindow)
         return;
-    
+
     fullscreen = !fullscreen;
-    
+    if (!rootWindow->control || surfaceWidth <= 0 || surfaceHeight <= 0) {
+        windowLock.notify();
+        return;
+    }
+
     ARect src{};
     ARect dst{};
     

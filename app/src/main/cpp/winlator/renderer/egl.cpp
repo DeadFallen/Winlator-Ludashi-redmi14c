@@ -265,7 +265,8 @@ void EGLRenderer::renderingThreadLoop() {
 
 EGLBoolean EGLRenderer::drawFrame() {
     if (display == EGL_NO_DISPLAY || surface == EGL_NO_SURFACE ||
-        context == EGL_NO_CONTEXT || !drawableShader)
+        context == EGL_NO_CONTEXT || !drawableShader ||
+        surfaceWidth <= 0 || surfaceHeight <= 0)
         return EGL_FALSE;
 
     auto rootWindow = windowManager->getRootWindow();
@@ -411,12 +412,13 @@ void EGLRenderer::renderDrawable(Drawable *drawable, int x, int y, bool isWindow
             drawable->glTexture = allocateTexture(drawable->width, drawable->height);
     }    
     else if (drawable->glTexture->sizeChanged) {
-        if (drawable->ahb != nullptr) 
-            reallocateTextureDirect(drawable->glTexture.get(), drawable->ahb);
-        else    
+        if (drawable->ahb != nullptr) {
+            if (!reallocateTextureDirect(drawable->glTexture.get(), drawable->ahb))
+                drawable->glTexture.reset();
+        } else {
             reallocateTexture(drawable->glTexture.get(), drawable->width, drawable->height);
-            
-        drawable->glTexture->sizeChanged = false;
+            drawable->glTexture->sizeChanged = false;
+        }
     }
         
     if (!drawable->glTexture) return;
@@ -604,27 +606,33 @@ void EGLRenderer::renderDrawable(GLTexture *texture, int length, float xform[], 
 }
 
 std::unique_ptr<GLTexture> EGLRenderer::allocateTextureDirect(AHardwareBuffer* hardwareBuffer) {
-    if (!hardwareBuffer || !display) return nullptr;
-    
-    std::unique_ptr<GLTexture> texture = std::make_unique<GLTexture>();
-    
-    const EGLint attribList[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+    if (!hardwareBuffer || display == EGL_NO_DISPLAY) return nullptr;
 
+    auto texture = std::make_unique<GLTexture>();
+    const EGLint attribList[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
     EGLClientBuffer clientBuffer = eglGetNativeClientBufferANDROID(hardwareBuffer);
     if (!clientBuffer) return nullptr;
 
     texture->eglImage = eglCreateImageKHR(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, clientBuffer, attribList);
-    if (!texture->eglImage) return nullptr;
-    
-    glGenTextures(1, (GLuint *)&texture->id);
-    glActiveTexture(GL_TEXTURE0);
+    if (texture->eglImage == EGL_NO_IMAGE_KHR) return nullptr;
 
-    glBindTexture(GL_TEXTURE_2D, texture->id);
-    if (glGetError() != GL_NO_ERROR) {
+    glGenTextures(1, reinterpret_cast<GLuint *>(&texture->id));
+    if (!texture->id) {
         eglDestroyImageKHR(display, texture->eglImage);
+        texture->eglImage = EGL_NO_IMAGE_KHR;
         return nullptr;
     }
-    
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture->id);
+    if (glGetError() != GL_NO_ERROR) {
+        glDeleteTextures(1, reinterpret_cast<GLuint *>(&texture->id));
+        texture->id = 0;
+        eglDestroyImageKHR(display, texture->eglImage);
+        texture->eglImage = EGL_NO_IMAGE_KHR;
+        return nullptr;
+    }
+
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, textureFilter == TextureFilter::Nearest ? GL_NEAREST : GL_LINEAR);
@@ -632,12 +640,15 @@ std::unique_ptr<GLTexture> EGLRenderer::allocateTextureDirect(AHardwareBuffer* h
 
     glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, texture->eglImage);
     if (glGetError() != GL_NO_ERROR) {
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glDeleteTextures(1, reinterpret_cast<GLuint *>(&texture->id));
+        texture->id = 0;
         eglDestroyImageKHR(display, texture->eglImage);
+        texture->eglImage = EGL_NO_IMAGE_KHR;
         return nullptr;
     }
 
     glBindTexture(GL_TEXTURE_2D, 0);
-    
     return texture;
 }
 
@@ -669,45 +680,55 @@ void EGLRenderer::reallocateTexture(GLTexture *texture, int width, int height) {
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void EGLRenderer::reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* hardwareBuffer) {
-    if (!hardwareBuffer || !display) {
+bool EGLRenderer::reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* hardwareBuffer) {
+    if (!texture || !hardwareBuffer || display == EGL_NO_DISPLAY) {
         destroyTexture(texture);
-        return;
+        return false;
     }
-    
-    const EGLint attribList[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
 
+    const EGLint attribList[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
     EGLClientBuffer clientBuffer = eglGetNativeClientBufferANDROID(hardwareBuffer);
     if (!clientBuffer) {
         destroyTexture(texture);
-        return;
+        return false;
     }
-    
-    eglDestroyImageKHR(display, texture->eglImage);
-    
+
+    if (texture->eglImage != EGL_NO_IMAGE_KHR) {
+        eglDestroyImageKHR(display, texture->eglImage);
+        texture->eglImage = EGL_NO_IMAGE_KHR;
+    }
+
     texture->eglImage = eglCreateImageKHR(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, clientBuffer, attribList);
-    if (!texture->eglImage) {
+    if (texture->eglImage == EGL_NO_IMAGE_KHR) {
         destroyTexture(texture);
-        return;
+        return false;
     }
-    
+
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture->id);
-
     glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, texture->eglImage);
     if (glGetError() != GL_NO_ERROR) {
+        glBindTexture(GL_TEXTURE_2D, 0);
         destroyTexture(texture);
-        return;
+        return false;
     }
 
     glBindTexture(GL_TEXTURE_2D, 0);
+    texture->sizeChanged = false;
+    return true;
 }
 
 void EGLRenderer::destroyTexture(GLTexture* texture) {
     if (!texture) return;
-    
-    glDeleteTextures(1, (GLuint *)&texture->id);
-    eglDestroyImageKHR(display, texture->eglImage);
+
+    if (texture->id) {
+        glDeleteTextures(1, reinterpret_cast<GLuint *>(&texture->id));
+        texture->id = 0;
+    }
+    if (display != EGL_NO_DISPLAY && texture->eglImage != EGL_NO_IMAGE_KHR) {
+        eglDestroyImageKHR(display, texture->eglImage);
+        texture->eglImage = EGL_NO_IMAGE_KHR;
+    }
 }
 
 void EGLRenderer::updateTextureDrawable(GLTexture *texture, int width, int height, void *data) {
