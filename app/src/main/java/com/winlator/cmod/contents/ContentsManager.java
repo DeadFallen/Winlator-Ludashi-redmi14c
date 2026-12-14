@@ -299,6 +299,13 @@ public class ContentsManager {
     }
 
     public void finishInstallContent(ContentProfile profile, OnInstallFinishedCallback callback) {
+        // Reject unknown profile types before resolving a type-specific directory.
+        // Older or third-party WCP files may contain a type this build does not know.
+        if (profile == null || profile.type == null || profile.verName == null || profile.verName.trim().isEmpty()) {
+            cleanTmpDir(context);
+            callback.onFailed(InstallFailedReason.ERROR_BADPROFILE, null);
+            return;
+        }
         File installPath = getInstallDir(context, profile);
         File tmpPath = getTmpDir(context);
 
