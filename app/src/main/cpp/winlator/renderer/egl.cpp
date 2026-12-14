@@ -223,20 +223,23 @@ void EGLRenderer::renderingThreadLoop() {
         }
             
         if (requestUpdate && hasSurface && surfaceChanged && !badSurface && !badContext && !paused) {
-            if (context == EGL_NO_CONTEXT) init();
-            if (surface == EGL_NO_SURFACE) createEGLSurface = true;
-            requestRender = requestUpdate;
+            const bool contextReady = context != EGL_NO_CONTEXT || init();
+            if (contextReady) {
+                if (surface == EGL_NO_SURFACE) createEGLSurface = true;
+                requestRender = requestUpdate;
+            }
             requestUpdate = false;
         }
         
         lock.unlock();
         
         if (createEGLSurface) {
-            this->createEGLSurface(this->window);
+            if (!this->createEGLSurface(this->window))
+                requestRender = false;
             createEGLSurface = false;
         }
         
-        if (sizeChanged) {
+        if (sizeChanged && surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT) {
             printf("Redrawing screen after surface changed");
             EGLBoolean ret = drawFrame();
             if (ret == EGL_FALSE) {
@@ -248,7 +251,7 @@ void EGLRenderer::renderingThreadLoop() {
             }
         }
         
-        if (requestRender) {
+        if (requestRender && surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT) {
             EGLBoolean ret = drawFrame();
             if (ret == EGL_FALSE) {
                 printf("Failed to draw frame");
@@ -261,6 +264,14 @@ void EGLRenderer::renderingThreadLoop() {
 }
 
 EGLBoolean EGLRenderer::drawFrame() {
+    if (display == EGL_NO_DISPLAY || surface == EGL_NO_SURFACE ||
+        context == EGL_NO_CONTEXT || !drawableShader)
+        return EGL_FALSE;
+
+    auto rootWindow = windowManager->getRootWindow();
+    if (!rootWindow || rootWindow->width <= 0 || rootWindow->height <= 0)
+        return EGL_FALSE;
+
     if (toggleFullscreen.exchange(false, std::memory_order_relaxed)) {
         fullscreen = !fullscreen;
         viewportNeedsUpdate = true;
@@ -318,8 +329,15 @@ EGLBoolean EGLRenderer::drawFrame() {
     }
     
     drawableShader->use();
-    glUniform1i(drawableShader->getTextureLocation(), 0);
-    glUniform2f(drawableShader->getViewSizeLocation(), windowManager->getRootWindow()->width, windowManager->getRootWindow()->height);
+    if (!textureSamplerInitialized) {
+        glUniform1i(drawableShader->getTextureLocation(), 0);
+        textureSamplerInitialized = true;
+    }
+    if (cachedViewWidth != rootWindow->width || cachedViewHeight != rootWindow->height) {
+        glUniform2f(drawableShader->getViewSizeLocation(), rootWindow->width, rootWindow->height);
+        cachedViewWidth = rootWindow->width;
+        cachedViewHeight = rootWindow->height;
+    }
         
     renderWindows();
     if (cursorVisible.load(std::memory_order_relaxed)) renderCursor();
@@ -450,27 +468,24 @@ void EGLRenderer::updateWindowPosition(Window* window) {
     }
 }
 
-void EGLRenderer::init() {
-    EGLBoolean result;
-    
-    display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+bool EGLRenderer::init() {
     if (display == EGL_NO_DISPLAY) {
-        printf("Failed to get default display");
-        return;
-    }    
-        
-    EGLint major, minor;
-    result = eglInitialize(display, &major, &minor);
-    if (result != EGL_TRUE) {
-        printf("Failed to initialize egl");
-        return;
+        display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        if (display == EGL_NO_DISPLAY) {
+            printf("Failed to get default display");
+            return false;
+        }
+
+        EGLint major = 0, minor = 0;
+        if (eglInitialize(display, &major, &minor) != EGL_TRUE) {
+            printf("Failed to initialize egl");
+            display = EGL_NO_DISPLAY;
+            return false;
+        }
+        printf("Initialized egl major %d minor %d", major, minor);
     }
-    
-    printf("Initialized egl major %d minor %d", major, minor);
-    
-    int num_configs;
-    
-    const EGLint attrib_list[] = {
+
+    const EGLint attribList[] = {
         EGL_RED_SIZE, 8,
         EGL_BLUE_SIZE, 8,
         EGL_GREEN_SIZE, 8,
@@ -479,64 +494,100 @@ void EGLRenderer::init() {
         EGL_STENCIL_SIZE, 0,
         EGL_NONE
     };
-    
-    result = eglChooseConfig(display, attrib_list, &config, 1, &num_configs);
-    if (result != EGL_TRUE || num_configs < 0) {
+
+    EGLint numConfigs = 0;
+    if (eglChooseConfig(display, attribList, &config, 1, &numConfigs) != EGL_TRUE ||
+        numConfigs <= 0 || config == nullptr) {
         printf("Failed to find suitable egl config");
-        return;
+        eglTerminate(display);
+        display = EGL_NO_DISPLAY;
+        config = nullptr;
+        return false;
     }
-    
-    const EGLint ctx_attrib_list[] = {
+
+    const EGLint contextAttributes[] = {
         EGL_CONTEXT_CLIENT_VERSION, 2,
         EGL_NONE
     };
-    
-    eglBindAPI(EGL_OPENGL_ES_API);
-    
-    context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctx_attrib_list);
+
+    if (eglBindAPI(EGL_OPENGL_ES_API) != EGL_TRUE) {
+        printf("Failed to bind OpenGL ES API");
+        eglTerminate(display);
+        display = EGL_NO_DISPLAY;
+        config = nullptr;
+        return false;
+    }
+
+    context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
     if (context == EGL_NO_CONTEXT) {
         printf("Failed to create egl context");
-        return;
+        eglTerminate(display);
+        display = EGL_NO_DISPLAY;
+        config = nullptr;
+        return false;
     }
-    
-    eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context);
-    
+
+    if (eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context) != EGL_TRUE) {
+        printf("Failed to make EGL context current");
+        eglDestroyContext(display, context);
+        context = EGL_NO_CONTEXT;
+        eglTerminate(display);
+        display = EGL_NO_DISPLAY;
+        config = nullptr;
+        return false;
+    }
+
     drawableShader = new DrawableShader();
+    textureSamplerInitialized = false;
+    cachedViewWidth = cachedViewHeight = -1;
+    cachedCursorMode = cachedSwapColors = -1;
+    return true;
 }
 
-void EGLRenderer::createEGLSurface(ANativeWindow *window) {
-    EGLBoolean result;
-    
+bool EGLRenderer::createEGLSurface(ANativeWindow *window) {
+    if (!window || display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT || config == nullptr)
+        return false;
+
     surface = eglCreateWindowSurface(display, config, window, nullptr);
     if (surface == EGL_NO_SURFACE) {
         printf("Failed to create window surface");
-        return;
+        return false;
     }
-    
-    result = eglMakeCurrent(display, surface, surface, context);
-    if (result != EGL_TRUE) {
+
+    if (eglMakeCurrent(display, surface, surface, context) != EGL_TRUE) {
         printf("Failed to make context current");
-        return;
+        eglDestroySurface(display, surface);
+        surface = EGL_NO_SURFACE;
+        return false;
     }
 
     glFrontFace(GL_CCW);
     glDisable(GL_CULL_FACE);
-
     glDisable(GL_DEPTH_TEST);
     glDepthMask(false);
-
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    return true;
 }
+
+
 
 void EGLRenderer::renderDrawable(GLTexture *texture, int length, float xform[], bool isFromWindow, bool swapColors, bool textureAlreadyBound) {
     // The renderer owns this EGL context and keeps texture unit 0 active.
     // Uploads leave their texture bound for the immediately following draw.
     if (!textureAlreadyBound) glBindTexture(GL_TEXTURE_2D, texture->id);
     glUniform1fv(drawableShader->getXformLocation(), length, xform);
-    glUniform1i(drawableShader->getCursorLocation(), isFromWindow ? 0 : 1);
-    glUniform1i(drawableShader->getSwapColorsLocation(), swapColors ? 1 : 0);
+    const int cursorMode = isFromWindow ? 0 : 1;
+    if (cachedCursorMode != cursorMode) {
+        glUniform1i(drawableShader->getCursorLocation(), cursorMode);
+        cachedCursorMode = cursorMode;
+    }
+    const int swapMode = swapColors ? 1 : 0;
+    if (cachedSwapColors != swapMode) {
+        glUniform1i(drawableShader->getSwapColorsLocation(), swapMode);
+        cachedSwapColors = swapMode;
+    }
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 

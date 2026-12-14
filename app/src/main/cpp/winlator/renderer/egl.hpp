@@ -59,18 +59,23 @@ class EGLRenderer {
            }
         };
         
-        EGLDisplay display;
-        JNIEnv *env;
-        EGLConfig config;
-        EGLSurface surface = EGL_NO_SURFACE;
-        EGLContext context = EGL_NO_CONTEXT;
-        DrawableShader *drawableShader;
-        ANativeWindow *window;
+        EGLDisplay display{EGL_NO_DISPLAY};
+        JNIEnv *env{nullptr};
+        EGLConfig config{nullptr};
+        EGLSurface surface{EGL_NO_SURFACE};
+        EGLContext context{EGL_NO_CONTEXT};
+        DrawableShader *drawableShader{nullptr};
+        ANativeWindow *window{nullptr};
         std::vector<RenderableWindow> renderableWindows;
         std::thread renderingThread;
         ViewTransformation viewTransformation;
-        int surfaceWidth;
-        int surfaceHeight;
+        int surfaceWidth{0};
+        int surfaceHeight{0};
+        bool textureSamplerInitialized{false};
+        int cachedViewWidth{-1};
+        int cachedViewHeight{-1};
+        int cachedCursorMode{-1};
+        int cachedSwapColors{-1};
         bool fullscreen = false;
         bool viewportNeedsUpdate = true;
         float tmpXForm1[6] = {1, 0, 0, 1, 0, 0};
@@ -97,8 +102,8 @@ class EGLRenderer {
         std::unique_ptr<GLTexture> allocateTextureDirect(AHardwareBuffer* hardwareBuffer);
         void reallocateTexture(GLTexture *texture, int width, int height);
         void reallocateTextureDirect(GLTexture *texture, AHardwareBuffer* hardwareBuffer);
-        void init();
-        void createEGLSurface(ANativeWindow *window);
+        bool init();
+        bool createEGLSurface(ANativeWindow *window);
         void collectRenderableWindows(Window *window, int x, int y);
     
     public:
