@@ -134,6 +134,23 @@ public class AdrenotoolsManager {
         }
     }
 
+    /** True only when a complete, loadable AdrenoTools package is present. */
+    public boolean isInstalledDriver(String id) {
+        if (id == null || !id.matches("[A-Za-z0-9._-]{1,96}")) return false;
+        File directory = new File(adrenotoolsContentDir, id);
+        try {
+            String root = adrenotoolsContentDir.getCanonicalPath() + File.separator;
+            if (!directory.getCanonicalPath().startsWith(root)) return false;
+            JSONObject metadata = new JSONObject(FileUtils.readString(new File(directory, "meta.json")));
+            String libraryName = metadata.optString("libraryName", "").trim();
+            if (libraryName.isEmpty()) return false;
+            File library = new File(directory, libraryName).getCanonicalFile();
+            return library.getPath().startsWith(directory.getCanonicalPath() + File.separator) && library.isFile();
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
     public ArrayList<String> enumarateInstalledDrivers() {
         ArrayList<String> driversList = new ArrayList<>();
         

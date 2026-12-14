@@ -239,11 +239,22 @@ public class ContentsFragment extends Fragment {
                             });
 
                         } else {
+                            boolean panvkInstallFailed = false;
                             if (profile.type != ContentProfile.ContentType.CONTENT_TYPE_WINE && profile.type != ContentProfile.ContentType.CONTENT_TYPE_PROTON) {
-                                manager.applyContent(profile);
+                                boolean applied = manager.applyContent(profile);
+                                panvkInstallFailed = profile.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK && !applied;
+                                if (panvkInstallFailed) manager.removeContent(profile);
                             }
                             preloaderDialog.closeOnUiThread();
                             requireActivity().runOnUiThread(() -> {
+                                if (panvkInstallFailed) {
+                                    ContentDialog.alert(getContext(), "PanVK WCP was unpacked, but its AdrenoTools driver payload failed validation or installation.", null);
+                                    manager.syncContents();
+                                    currentContentType = ContentProfile.ContentType.CONTENT_TYPE_PANVK;
+                                    AppUtils.setSpinnerSelectionFromValue(sContentType, "PanVK");
+                                    loadContentList();
+                                    return;
+                                }
                                 ContentDialog.alert(getContext(), R.string.content_installed_success, null);
                                 manager.syncContents();
                                 boolean flashAfter = currentContentType == profile.type;

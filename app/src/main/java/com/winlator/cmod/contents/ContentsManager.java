@@ -261,6 +261,14 @@ public class ContentsManager {
             callback.onFailed(InstallFailedReason.ERROR_BADPROFILE, null);
             return;
         }
+        if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK) {
+            if (profile.driverId == null || !profile.driverId.matches("[A-Za-z0-9._-]{1,96}")
+                    || profile.driverArchive == null || profile.fileList == null || !profile.fileList.isEmpty()
+                    || resolveContentSource(file, profile.driverArchive) == null) {
+                callback.onFailed(InstallFailedReason.ERROR_BADPROFILE, null);
+                return;
+            }
+        }
         String imagefsPath = context.getFilesDir().getAbsolutePath() + "/imagefs";
         for (ContentProfile.ContentFile contentFile : profile.fileList) {
             File tmpFile = resolveContentSource(file, contentFile.source);
@@ -338,6 +346,11 @@ public class ContentsManager {
                 profile.winePrefixPack = wineJSONObject.getString(ContentProfile.MARK_WINE_PREFIX_PACK);
             }
             profile.type = ContentProfile.ContentType.getTypeByName(typeName);
+            if (profile.type == null) return null;
+            if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK) {
+                profile.driverId = profileJSONObject.getString(ContentProfile.MARK_DRIVER_ID);
+                profile.driverArchive = profileJSONObject.getString(ContentProfile.MARK_DRIVER_ARCHIVE);
+            }
             profile.verName = verName;
             profile.verCode = verCode;
             profile.desc = desc;
@@ -457,6 +470,8 @@ public class ContentsManager {
 
     public void removeContent(ContentProfile profile) {
         if (profilesMap.get(profile.type).contains(profile)) {
+            if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK && profile.driverId != null)
+                new AdrenotoolsManager(context).removeDriver(profile.driverId);
             FileUtils.delete(getInstallDir(context, profile));
             profilesMap.get(profile.type).remove(profile);
             syncContents();
@@ -498,6 +513,9 @@ public class ContentsManager {
             return true;
         }
 
+        if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK)
+            return new AdrenotoolsManager(context).isInstalledDriver(profile.driverId);
+
         File installDir = getInstallDir(context, profile);
         for (ContentProfile.ContentFile contentFile : profile.fileList) {
             File sourceFile = resolveContentSource(installDir, contentFile.source);
@@ -512,6 +530,19 @@ public class ContentsManager {
     public boolean applyContent(ContentProfile profile) {
         if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_WINE
                 || profile.type == ContentProfile.ContentType.CONTENT_TYPE_PROTON) {
+            return true;
+        }
+
+        if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK) {
+            AdrenotoolsManager driverManager = new AdrenotoolsManager(context);
+            if (driverManager.isInstalledDriver(profile.driverId)) return true;
+            File archive = resolveContentSource(getInstallDir(context, profile), profile.driverArchive);
+            if (archive == null) return false;
+            String installedId = driverManager.installDriver(Uri.fromFile(archive));
+            if (!profile.driverId.equals(installedId)) {
+                if (installedId != null && !installedId.isEmpty()) driverManager.removeDriver(installedId);
+                return false;
+            }
             return true;
         }
 
