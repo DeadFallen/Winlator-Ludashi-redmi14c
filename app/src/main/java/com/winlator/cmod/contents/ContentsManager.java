@@ -244,6 +244,10 @@ public class ContentsManager {
         boolean ret = TarCompressorUtils.extract(
                 TarCompressorUtils.Type.XZ, context, uri, file, null, listener);
         if (!ret) {
+            // A failed XZ probe may have already written part of the archive.
+            // Never mix those files with the Zstandard retry.
+            cleanTmpDir(context);
+            file = getTmpDir(context);
             ret = TarCompressorUtils.extract(
                     TarCompressorUtils.Type.ZSTD, context, uri, file, null, listener);
         }
