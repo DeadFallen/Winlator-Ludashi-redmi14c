@@ -570,6 +570,13 @@ public class OnboardingActivity extends AppCompatActivity {
 
                     @Override
                     public void onSucceed(ContentProfile installed) {
+                        if (installed.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK
+                                && !contentsManager.applyContent(installed)) {
+                            contentsManager.removeContent(installed);
+                            contentsManager.syncContents();
+                            failure.call("PanVK package was unpacked, but its private AdrenoTools payload could not be installed.");
+                            return;
+                        }
                         postInstallProgress("Installed " + installedName, 100);
                         success.run();
                     }
