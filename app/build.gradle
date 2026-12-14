@@ -275,6 +275,10 @@ android {
     buildTypes {
         debug {
             minifyEnabled false
+            // Use the stable CI key when configured; otherwise retain the normal local debug key.
+            if (System.getenv("LUDASHI_KEYSTORE_PATH") && System.getenv("LUDASHI_STORE_PASSWORD")) {
+                signingConfig signingConfigs.upstream
+            }
         }
         release {
             minifyEnabled false
