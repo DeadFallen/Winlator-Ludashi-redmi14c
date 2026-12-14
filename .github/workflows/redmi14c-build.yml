@@ -77,10 +77,45 @@ jobs:
             "ndk;29.0.14206865" \
             "cmake;3.22.1"
 
+      - name: Cache Gradle wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/wrapper/dists
+          key: ${{ runner.os }}-gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Cache verified native tool archives
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ludashi-ci-tools
+          key: ${{ runner.os }}-native-tools-${{ hashFiles('.github/scripts/prepare-native-tools.sh') }}
+
       - name: Setup Rust ARM64
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+
+      - name: Configure persistent APK signing
+        if: ${{ secrets.LUDASHI_KEYSTORE_BASE64 != '' && secrets.LUDASHI_STORE_PASSWORD != '' }}
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.LUDASHI_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.LUDASHI_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/ludashi-signing.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storetype PKCS12 \
+            -storepass "$KEYSTORE_PASSWORD" -alias upstream >/dev/null
+          chmod 600 "$KEYSTORE"
+          {
+            echo "LUDASHI_KEYSTORE_PATH=$KEYSTORE"
+            echo "LUDASHI_STORE_PASSWORD=$KEYSTORE_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Warn when persistent signing is not configured
+        if: ${{ secrets.LUDASHI_KEYSTORE_BASE64 == '' || secrets.LUDASHI_STORE_PASSWORD == '' }}
+        run: echo "::warning::Persistent APK signing is not configured; this build will use the runner debug key and may not update-install over a previous CI build."
 
       - name: Prepare native tools
         shell: bash
@@ -93,18 +128,6 @@ jobs:
         run: |
           set -euo pipefail
           bash .github/scripts/prepare-steam-launcher.sh
-
-      - name: Prepare Gradle
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash .github/scripts/prepare-gradle.sh
-
-      - name: Verify Maven Central mirror
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --connect-timeout 15 --max-time 45 "https://maven-central-eu.storage-download.googleapis.com/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.pom" -o /dev/null
 
       - name: Build Debug APK
         shell: bash
