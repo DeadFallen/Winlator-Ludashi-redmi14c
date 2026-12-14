@@ -239,15 +239,18 @@ public class ContentsFragment extends Fragment {
                             });
 
                         } else {
-                            boolean panvkInstallFailed = false;
-                            if (profile.type != ContentProfile.ContentType.CONTENT_TYPE_WINE && profile.type != ContentProfile.ContentType.CONTENT_TYPE_PROTON) {
-                                boolean applied = manager.applyContent(profile);
-                                panvkInstallFailed = profile.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK && !applied;
-                                if (panvkInstallFailed) manager.removeContent(profile);
+                            boolean panvkInstallFailed = profile.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK
+                                    && !manager.applyContent(profile);
+                            if (profile.type != ContentProfile.ContentType.CONTENT_TYPE_WINE
+                                    && profile.type != ContentProfile.ContentType.CONTENT_TYPE_PROTON
+                                    && profile.type != ContentProfile.ContentType.CONTENT_TYPE_PANVK) {
+                                manager.applyContent(profile);
                             }
+                            if (panvkInstallFailed) manager.removeContent(profile);
+                            final boolean panvkFailed = panvkInstallFailed;
                             preloaderDialog.closeOnUiThread();
                             requireActivity().runOnUiThread(() -> {
-                                if (panvkInstallFailed) {
+                                if (panvkFailed) {
                                     ContentDialog.alert(getContext(), "PanVK WCP was unpacked, but its AdrenoTools driver payload failed validation or installation.", null);
                                     manager.syncContents();
                                     currentContentType = ContentProfile.ContentType.CONTENT_TYPE_PANVK;
