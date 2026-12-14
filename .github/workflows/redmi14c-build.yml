@@ -19,6 +19,8 @@ jobs:
     name: Build and verify APK
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      HAS_PERSISTENT_SIGNING: ${{ secrets.LUDASHI_KEYSTORE_BASE64 != '' && secrets.LUDASHI_STORE_PASSWORD != '' }}
 
     steps:
       - name: Checkout source
@@ -95,7 +97,7 @@ jobs:
           targets: aarch64-linux-android
 
       - name: Configure persistent APK signing
-        if: ${{ secrets.LUDASHI_KEYSTORE_BASE64 != '' && secrets.LUDASHI_STORE_PASSWORD != '' }}
+        if: ${{ env.HAS_PERSISTENT_SIGNING == 'true' }}
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.LUDASHI_KEYSTORE_BASE64 }}
@@ -114,7 +116,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Warn when persistent signing is not configured
-        if: ${{ secrets.LUDASHI_KEYSTORE_BASE64 == '' || secrets.LUDASHI_STORE_PASSWORD == '' }}
+        if: ${{ env.HAS_PERSISTENT_SIGNING != 'true' }}
         run: echo "::warning::Persistent APK signing is not configured; this build will use the runner debug key and may not update-install over a previous CI build."
 
       - name: Prepare native tools
