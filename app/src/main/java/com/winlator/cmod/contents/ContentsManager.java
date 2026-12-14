@@ -469,29 +469,13 @@ public class ContentsManager {
     }
 
     public void removeContent(ContentProfile profile) {
-        if (profilesMap == null || profile == null || profile.type == null) return;
-        List<ContentProfile> profiles = profilesMap.get(profile.type);
-        if (profiles == null) return;
-
-        // Callbacks may hold the just-installed profile instance while syncContents()
-        // has already reloaded an equivalent instance from profile.json.
-        ContentProfile installedProfile = null;
-        String entryName = getEntryName(profile);
-        for (ContentProfile candidate : profiles) {
-            if (entryName.equals(getEntryName(candidate))) {
-                installedProfile = candidate;
-                break;
-            }
+        if (profilesMap.get(profile.type).contains(profile)) {
+            if (profile.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK && profile.driverId != null)
+                new AdrenotoolsManager(context).removeDriver(profile.driverId);
+            FileUtils.delete(getInstallDir(context, profile));
+            profilesMap.get(profile.type).remove(profile);
+            syncContents();
         }
-        if (installedProfile == null) return;
-
-        if (installedProfile.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK
-                && installedProfile.driverId != null) {
-            new AdrenotoolsManager(context).removeDriver(installedProfile.driverId);
-        }
-        FileUtils.delete(getInstallDir(context, installedProfile));
-        profiles.remove(installedProfile);
-        syncContents();
     }
 
     public static String getEntryName(ContentProfile profile) {

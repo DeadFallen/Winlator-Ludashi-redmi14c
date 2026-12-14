@@ -105,21 +105,33 @@ public class AdrenotoolsManager {
         ContainerManager containerManager = new ContainerManager(mContext);
         for (Container container : containerManager.getContainers()) {
             HashMap<String, String> config = GraphicsDriverConfigDialog.parseGraphicsDriverConfig(container.getGraphicsDriverConfig());
+            boolean changed = false;
             if (adrenoToolsDriverId.equalsIgnoreCase(config.get("version"))) {
-                Log.d("AdrenotoolsManager", "Found a match for container " + container.getName());
+                Log.d("AdrenotoolsManager", "Found a graphics-driver match for container " + container.getName());
                 config.put("version", GPUInformation.isDriverSupported(DefaultVersion.WRAPPER_ADRENO, mContext) ? DefaultVersion.WRAPPER_ADRENO : DefaultVersion.WRAPPER);
                 container.setGraphicsDriverConfig(GraphicsDriverConfigDialog.toGraphicsDriverConfig(config));
-                container.saveData();
-            }     
+                changed = true;
+            }
+            if (adrenoToolsDriverId.equalsIgnoreCase(container.getRendererDriverId())) {
+                container.setRendererDriverId("system");
+                changed = true;
+            }
+            if (changed) container.saveData();
         }
         for (Shortcut shortcut : containerManager.loadShortcuts()) {
             HashMap<String, String> config = GraphicsDriverConfigDialog.parseGraphicsDriverConfig(shortcut.getExtra("graphicsDriverConfig", shortcut.container.getGraphicsDriverConfig()));
+            boolean changed = false;
             if (adrenoToolsDriverId.equalsIgnoreCase(config.get("version"))) {
-                Log.d("AdrenotoolsManager", "Found a match for shortcut " + shortcut.name);
+                Log.d("AdrenotoolsManager", "Found a graphics-driver match for shortcut " + shortcut.name);
                 config.put("version", GPUInformation.isDriverSupported(DefaultVersion.WRAPPER_ADRENO, mContext) ? DefaultVersion.WRAPPER_ADRENO : DefaultVersion.WRAPPER);
                 shortcut.putExtra("graphicsDriverConfig", GraphicsDriverConfigDialog.toGraphicsDriverConfig(config));
-                shortcut.saveData();
+                changed = true;
             }
+            if (adrenoToolsDriverId.equalsIgnoreCase(shortcut.getRendererDriverId())) {
+                shortcut.setRendererDriverId("system");
+                changed = true;
+            }
+            if (changed) shortcut.saveData();
         }
     }
     
@@ -142,6 +154,7 @@ public class AdrenotoolsManager {
             String root = adrenotoolsContentDir.getCanonicalPath() + File.separator;
             if (!directory.getCanonicalPath().startsWith(root)) return false;
             JSONObject metadata = new JSONObject(FileUtils.readString(new File(directory, "meta.json")));
+            if (!id.equals(metadata.optString("name", ""))) return false;
             String libraryName = metadata.optString("libraryName", "").trim();
             if (libraryName.isEmpty()) return false;
             File library = new File(directory, libraryName).getCanonicalFile();
