@@ -66,8 +66,11 @@ void EGLRenderer::changeSurface(int width, int height) {
 }
 
 void EGLRenderer::stop() {
-    stopped = true;
-    renderLock.notify();
+    {
+        auto lock = renderLock.lock();
+        stopped = true;
+        renderLock.notify();
+    }
     if (renderingThread.joinable() &&
         renderingThread.get_id() == std::this_thread::get_id())
         return;
@@ -82,6 +85,7 @@ void EGLRenderer::stop() {
         while (!eventQueue.empty()) eventQueue.pop();
         requestUpdate = false;
         state = State::NONE;
+        renderLock.notify();
     }
     if (oldWindow)
         ANativeWindow_release(oldWindow);
@@ -115,6 +119,10 @@ void EGLRenderer::renderingThreadLoop() {
     this->env = cache->getEnv(&attachedEnv);
     if (!this->env) {
         printf("Failed to attach rendering thread to JVM");
+        auto lock = renderLock.lock();
+        state = State::NONE;
+        stopped = true;
+        renderLock.notify();
         return;
     }
     

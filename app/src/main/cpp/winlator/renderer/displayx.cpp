@@ -217,6 +217,7 @@ void DisplayX::networkThreadLoop() {
         printf("DisplayX: failed to register shutdown event with epoll");
         close(epollFd); epollFd = -1;
         close(serverFd); serverFd = -1;
+        if (networkEnvAttached) cache->vm->DetachCurrentThread();
         return;
     }
     std::array<epoll_event, 64> events{};
@@ -692,11 +693,17 @@ bool DisplayX::start() {
         networkThread = std::thread(&DisplayX::networkThreadLoop, this);
         cursorThread = std::thread(&DisplayX::cursorThreadLoop, this);
     } catch (...) {
-        stopped = true;
+        {
+            auto lock = windowLock.lock();
+            stopped = true;
+            windowLock.notify();
+        }
+        {
+            auto lock = cursorLock.lock();
+            cursorLock.notify();
+        }
         const uint64_t value = 1;
         write(stopFd, &value, sizeof(value));
-        windowLock.notify();
-        cursorLock.notify();
         if (windowThread.joinable()) windowThread.join();
         if (networkThread.joinable()) networkThread.join();
         if (cursorThread.joinable()) cursorThread.join();
@@ -726,10 +733,14 @@ void DisplayX::stop() {
         native_window = nullptr;
         stopped = true;
         ++frameGeneration;
+        windowLock.notify();
+    }
+    {
+        auto lock = cursorLock.lock();
+        cursorLock.notify();
     }
     const uint64_t value = 1;
     if (stopFd >= 0) write(stopFd, &value, sizeof(value));
-    windowLock.notify(); cursorLock.notify();
     if (windowThread.joinable()) windowThread.join();
     if (cursorThread.joinable()) cursorThread.join();
     if (networkThread.joinable()) networkThread.join();
