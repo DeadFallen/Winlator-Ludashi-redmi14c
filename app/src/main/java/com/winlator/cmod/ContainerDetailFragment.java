@@ -1887,6 +1887,19 @@ public class ContainerDetailFragment extends Fragment implements DXVKConfigDialo
 
                     @Override
                     public void onSucceed(ContentProfile installedProfile) {
+                        if (installedProfile.type == ContentProfile.ContentType.CONTENT_TYPE_PANVK
+                                && !contentsManager.applyContent(installedProfile)) {
+                            contentsManager.removeContent(installedProfile);
+                            contentsManager.syncContents();
+                            requireActivity().runOnUiThread(() -> {
+                                closeDialog.run();
+                                ContentDialog.alert(getContext(),
+                                        "PanVK WCP was unpacked, but its AdrenoTools driver payload failed validation or installation.",
+                                        null);
+                                refreshAction.run();
+                            });
+                            return;
+                        }
                         contentsManager.syncContents();
                         requireActivity().runOnUiThread(() -> {
                             closeDialog.run();
