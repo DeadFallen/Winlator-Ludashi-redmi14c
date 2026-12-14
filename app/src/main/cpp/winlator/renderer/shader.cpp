@@ -35,14 +35,12 @@ void Shader::use() {
     
     glBindBuffer(GL_ARRAY_BUFFER, bufferId);
     
-    int position = attributeLocations["position"];
-        
-    glEnableVertexAttribArray(position);
-    glVertexAttribPointer(position, 2, GL_FLOAT, false, 0, 0);
+    glEnableVertexAttribArray(positionLocation);
+    glVertexAttribPointer(positionLocation, 2, GL_FLOAT, false, 0, 0);
 }
 
 void Shader::disable() {
-    glDisableVertexAttribArray(attributeLocations["position"]);
+    glDisableVertexAttribArray(positionLocation);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
@@ -55,10 +53,17 @@ int Shader::getUniformLoc(const std::string& name) {
 }
 
 DrawableShader::DrawableShader() : Shader(drawable_vert, drawable_frag) {
-    attributeLocations["position"] = glGetAttribLocation(programId, "position");
-    uniformLocations["viewSize"] = glGetUniformLocation(programId, "viewSize");
-    uniformLocations["texture"] = glGetUniformLocation(programId, "texture");
-    uniformLocations["xform"] = glGetUniformLocation(programId, "xform");
-    uniformLocations["is_cursor"] = glGetUniformLocation(programId, "is_cursor");
-    uniformLocations["swap_colors"] = glGetUniformLocation(programId, "swap_colors");
+    positionLocation = glGetAttribLocation(programId, "position");
+    viewSizeLocation = glGetUniformLocation(programId, "viewSize");
+    textureLocation = glGetUniformLocation(programId, "texture");
+    xformLocation = glGetUniformLocation(programId, "xform");
+    cursorLocation = glGetUniformLocation(programId, "is_cursor");
+    swapColorsLocation = glGetUniformLocation(programId, "swap_colors");
+
+    attributeLocations["position"] = positionLocation;
+    uniformLocations["viewSize"] = viewSizeLocation;
+    uniformLocations["texture"] = textureLocation;
+    uniformLocations["xform"] = xformLocation;
+    uniformLocations["is_cursor"] = cursorLocation;
+    uniformLocations["swap_colors"] = swapColorsLocation;
 }

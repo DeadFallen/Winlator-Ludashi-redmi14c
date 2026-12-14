@@ -318,8 +318,8 @@ EGLBoolean EGLRenderer::drawFrame() {
     }
     
     drawableShader->use();
-    glUniform1i(drawableShader->getUniformLoc("texture"), 0);
-    glUniform2f(drawableShader->getUniformLoc("viewSize"), windowManager->getRootWindow()->width, windowManager->getRootWindow()->height);
+    glUniform1i(drawableShader->getTextureLocation(), 0);
+    glUniform2f(drawableShader->getViewSizeLocation(), windowManager->getRootWindow()->width, windowManager->getRootWindow()->height);
         
     renderWindows();
     if (cursorVisible.load(std::memory_order_relaxed)) renderCursor();
@@ -534,9 +534,9 @@ void EGLRenderer::renderDrawable(GLTexture *texture, int length, float xform[], 
     // The renderer owns this EGL context and keeps texture unit 0 active.
     // Uploads leave their texture bound for the immediately following draw.
     if (!textureAlreadyBound) glBindTexture(GL_TEXTURE_2D, texture->id);
-    glUniform1fv(drawableShader->getUniformLoc("xform"), length, xform);
-    glUniform1i(drawableShader->getUniformLoc("is_cursor"), isFromWindow ? 0 : 1);
-    glUniform1i(drawableShader->getUniformLoc("swap_colors"), swapColors ? 1 : 0);
+    glUniform1fv(drawableShader->getXformLocation(), length, xform);
+    glUniform1i(drawableShader->getCursorLocation(), isFromWindow ? 0 : 1);
+    glUniform1i(drawableShader->getSwapColorsLocation(), swapColors ? 1 : 0);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 

@@ -11,6 +11,7 @@ class Shader {
         std::unordered_map<std::string, int> attributeLocations;
         int programId;
         GLuint bufferId;
+        GLint positionLocation = -1;
         float quads[8] = {
             0.0f, 0.0f,
             0.0f, 1.0f,
@@ -29,6 +30,12 @@ class Shader {
 
 class DrawableShader : public Shader {
     private:
+        GLint viewSizeLocation = -1;
+        GLint textureLocation = -1;
+        GLint xformLocation = -1;
+        GLint cursorLocation = -1;
+        GLint swapColorsLocation = -1;
+
         static constexpr const char *drawable_vert = R"GLSL(
             precision mediump float;
             uniform float xform[6];
@@ -72,4 +79,9 @@ class DrawableShader : public Shader {
         
     public:
         DrawableShader();
+        GLint getViewSizeLocation() const { return viewSizeLocation; }
+        GLint getTextureLocation() const { return textureLocation; }
+        GLint getXformLocation() const { return xformLocation; }
+        GLint getCursorLocation() const { return cursorLocation; }
+        GLint getSwapColorsLocation() const { return swapColorsLocation; }
 };
