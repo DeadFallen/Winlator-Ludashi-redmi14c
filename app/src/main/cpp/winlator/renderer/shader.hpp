@@ -9,8 +9,8 @@ class Shader {
     protected:
         std::unordered_map<std::string, int> uniformLocations;
         std::unordered_map<std::string, int> attributeLocations;
-        int programId;
-        GLuint bufferId;
+        int programId{0};
+        GLuint bufferId{0};
         GLint positionLocation = -1;
         float quads[8] = {
             0.0f, 0.0f,
@@ -24,6 +24,7 @@ class Shader {
         virtual ~Shader();
         void use();
         void disable();
+        bool isValid() const { return programId != 0 && bufferId != 0; }
         int getUniformLoc(const std::string& name);
         int getAttributeLoc(const std::string& name);
 };
@@ -79,6 +80,11 @@ class DrawableShader : public Shader {
         
     public:
         DrawableShader();
+        bool isValid() const {
+            return Shader::isValid() && positionLocation >= 0 && viewSizeLocation >= 0 &&
+                   textureLocation >= 0 && xformLocation >= 0 && cursorLocation >= 0 &&
+                   swapColorsLocation >= 0;
+        }
         GLint getViewSizeLocation() const { return viewSizeLocation; }
         GLint getTextureLocation() const { return textureLocation; }
         GLint getXformLocation() const { return xformLocation; }

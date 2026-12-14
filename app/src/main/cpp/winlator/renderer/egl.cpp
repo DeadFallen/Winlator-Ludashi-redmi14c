@@ -537,7 +537,19 @@ bool EGLRenderer::init() {
         return false;
     }
 
-    drawableShader = new DrawableShader();
+    auto *newShader = new DrawableShader();
+    if (!newShader->isValid()) {
+        printf("Failed to initialize drawable shader");
+        delete newShader;
+        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        eglDestroyContext(display, context);
+        context = EGL_NO_CONTEXT;
+        eglTerminate(display);
+        display = EGL_NO_DISPLAY;
+        config = nullptr;
+        return false;
+    }
+    drawableShader = newShader;
     textureSamplerInitialized = false;
     cachedViewWidth = cachedViewHeight = -1;
     cachedCursorMode = cachedSwapColors = -1;
