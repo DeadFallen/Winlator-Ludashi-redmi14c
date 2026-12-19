@@ -3,10 +3,7 @@ name: Ludashi Redmi 14C APK
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - redmi14c-dev
-
+  
 permissions:
   contents: read
 
