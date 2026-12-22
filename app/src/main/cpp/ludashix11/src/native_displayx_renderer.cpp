@@ -5,6 +5,8 @@
 #include <android/data_space.h>
 #include <android/hdr_metadata.h>
 #include <sys/syscall.h>
+#include <cerrno>
+#include <system_error>
 #include <dlfcn.h>
 
 namespace ludashi::x11 {
