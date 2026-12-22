@@ -87,6 +87,7 @@ jobs:
           python3 app/src/main/cpp/ludashix11/tests/test_randr.py "$host"
           python3 app/src/main/cpp/ludashix11/tests/test_retirement.py "$host"
           python3 app/src/main/cpp/ludashix11/tests/test_worker_shutdown.py "$host"
+          python3 app/src/main/cpp/ludashix11/tests/test_server_thread_shutdown.py "$host"
           python3 app/src/main/cpp/ludashix11/tests/test_frame_release.py "$host"
           python3 app/src/main/cpp/ludashix11/tests/test_present_scene.py "$host"
           python3 app/src/main/cpp/ludashix11/tests/test_scene_wakeup.py "$host"
