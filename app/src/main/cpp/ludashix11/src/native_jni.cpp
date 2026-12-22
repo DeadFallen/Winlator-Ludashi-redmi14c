@@ -42,6 +42,7 @@ struct WindowListener {
     jobject view{};
     jmethodID mapped{};
     ~WindowListener() {
+        if (!vm || !view) return;
         JNIEnv* env{};
         bool attached = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK;
         if (attached && !attach(vm, &env)) return;
