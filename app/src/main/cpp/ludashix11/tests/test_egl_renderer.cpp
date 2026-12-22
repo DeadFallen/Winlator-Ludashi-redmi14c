@@ -19,7 +19,7 @@ extern "C" EGLBoolean eglChooseConfig(EGLDisplay d, const EGLint *attrs, EGLConf
         headless.push_back(attrs[i] == EGL_SURFACE_TYPE ? (attrs[i + 1] & ~EGL_WINDOW_BIT) : attrs[i + 1]);
     }
     headless.push_back(EGL_NONE);
-    auto choose = reinterpret_cast<PFNEGLCHOOSECONFIGPROC>(dlsym(RTLD_NEXT, "eglChooseConfig"));
+    using ChooseConfigFn = EGLBoolean (EGLAPIENTRYP)(EGLDisplay, const EGLint *, EGLConfig *, EGLint, EGLint *);\n    auto choose = reinterpret_cast<ChooseConfigFn>(dlsym(RTLD_NEXT, "eglChooseConfig"));
     return choose(d, headless.data(), configs, size, count);
 }
 extern "C" EGLSurface eglCreateWindowSurface(EGLDisplay d, EGLConfig c, EGLNativeWindowType, const EGLint *) {
