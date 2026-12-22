@@ -700,6 +700,16 @@ void NativeScreen::WaitIdle() {
     std::unique_lock lock(state); cv.wait(lock, [this] { return !drawing && gpuPending == 0; });
 }
 std::string NativeScreen::LastError() { std::lock_guard lock(state); return error; }
+void NativeScreen::RecordError(const char* message) noexcept {
+    try {
+        std::lock_guard lock(state);
+        error = message ? message : "Unknown native screen worker error";
+        drawing = false;
+        cv.notify_all();
+    } catch (...) {
+        // Error reporting must never become a second failure during shutdown.
+    }
+}
 void NativeScreen::SetDiagnostics(bool enabled) {
     diagnostics.store(enabled, std::memory_order_relaxed);
     if (enabled) diagnostics::Write(diagnostics::Severity::Info, "X11Metrics enabled by WINLATOR_X11=1");
