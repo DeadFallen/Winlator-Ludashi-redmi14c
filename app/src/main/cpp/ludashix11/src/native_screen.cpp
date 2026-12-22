@@ -704,8 +704,6 @@ void NativeScreen::RecordError(const char* message) noexcept {
     try {
         std::lock_guard lock(state);
         error = message ? message : "Unknown native screen worker error";
-        drawing = false;
-        cv.notify_all();
     } catch (...) {
         // Error reporting must never become a second failure during shutdown.
     }
