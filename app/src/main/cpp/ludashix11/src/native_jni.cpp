@@ -48,30 +48,34 @@ struct WindowListener {
         env->DeleteGlobalRef(view);
         if (attached) vm->DetachCurrentThread();
     }
-    void notify(ludashi::x11::WindowNode* window, const ludashi::x11::AtomCatalog& atoms) {
-        auto property = [&](const char* name) {
-            auto atom = atoms.Find(name);
-            return atom >= 0 ? window->GetProperty(atom) : nullptr;
-        };
-        std::uint32_t pid{};
-        if (auto* p = property("_NET_WM_PID"); p && p->GetData().size() >= sizeof(pid))
-            memcpy(&pid, p->GetData().data(), sizeof(pid));
-        auto* wow = property("_NET_WM_WOW64");
-        bool isWow = wow && !wow->GetData().empty() && wow->GetData()[0] == 1;
-        std::vector<jchar> name;
-        if (auto* p = property("WM_CLASS"))
-            for (std::uint8_t c : p->GetData()) { if (!c) break; name.push_back(c); }
-        if (!pid && name.empty()) return;
-        JNIEnv* env{};
-        bool attached = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK;
-        if (attached && !attach(vm, &env)) return;
-        auto text = env->NewString(name.data(), jsize(name.size()));
-        if (text) {
-            env->CallVoidMethod(view, mapped, jint(pid), text, jboolean(isWow));
-            env->DeleteLocalRef(text);
+    void notify(ludashi::x11::WindowNode* window, const ludashi::x11::AtomCatalog& atoms) noexcept {
+        try {
+            auto property = [&](const char* name) {
+                auto atom = atoms.Find(name);
+                return atom >= 0 ? window->GetProperty(atom) : nullptr;
+            };
+            std::uint32_t pid{};
+            if (auto* p = property("_NET_WM_PID"); p && p->GetData().size() >= sizeof(pid))
+                memcpy(&pid, p->GetData().data(), sizeof(pid));
+            auto* wow = property("_NET_WM_WOW64");
+            bool isWow = wow && !wow->GetData().empty() && wow->GetData()[0] == 1;
+            std::vector<jchar> name;
+            if (auto* p = property("WM_CLASS"))
+                for (std::uint8_t c : p->GetData()) { if (!c) break; name.push_back(c); }
+            if (!pid && name.empty()) return;
+            JNIEnv* env{};
+            bool attached = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK;
+            if (attached && !attach(vm, &env)) return;
+            auto text = env->NewString(name.data(), jsize(name.size()));
+            if (text) {
+                env->CallVoidMethod(view, mapped, jint(pid), text, jboolean(isWow));
+                env->DeleteLocalRef(text);
+            }
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            if (attached) vm->DetachCurrentThread();
+        } catch (...) {
+            // Window notifications are best-effort; never unwind through the X11 worker.
         }
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        if (attached) vm->DetachCurrentThread();
     }
 };
 }
