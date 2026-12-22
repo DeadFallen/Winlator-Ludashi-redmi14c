@@ -63,7 +63,19 @@ void DisplayRuntime::Start(const std::string& path, const std::string& shm_path)
         if (epoll_ctl(epoll_fd.Get(), EPOLL_CTL_ADD, fd, &event) < 0)
             throw std::runtime_error("Cannot register native X11 event source");
     }
-    server_thread = std::thread([this] { RunLoop(); });
+    server_thread = std::thread([this] {
+        try {
+            RunLoop();
+        } catch (const std::exception& e) {
+            screen->RecordError(e.what());
+            try { diagnostics::Write(diagnostics::Severity::Error,
+                "DisplayRuntime server worker stopped: {}", e.what()); } catch (...) {}
+        } catch (...) {
+            screen->RecordError("Unknown exception in DisplayRuntime server worker");
+            try { diagnostics::Write(diagnostics::Severity::Error,
+                "DisplayRuntime server worker stopped with unknown exception"); } catch (...) {}
+        }
+    });
 }
 #ifdef LUDASHI_HOST_TEST
 void DisplayRuntime::StartTest(int channel, int shm_channel) {
@@ -75,7 +87,19 @@ void DisplayRuntime::StartTest(int channel, int shm_channel) {
         epoll_event e{}; e.events = EPOLLIN; e.data.fd = fd;
         if (epoll_ctl(epoll_fd.Get(), EPOLL_CTL_ADD, fd, &e) < 0) throw std::runtime_error("test epoll failure");
     }
-    server_thread = std::thread([this] { RunLoop(); });
+    server_thread = std::thread([this] {
+        try {
+            RunLoop();
+        } catch (const std::exception& e) {
+            screen->RecordError(e.what());
+            try { diagnostics::Write(diagnostics::Severity::Error,
+                "DisplayRuntime server worker stopped: {}", e.what()); } catch (...) {}
+        } catch (...) {
+            screen->RecordError("Unknown exception in DisplayRuntime server worker");
+            try { diagnostics::Write(diagnostics::Severity::Error,
+                "DisplayRuntime server worker stopped with unknown exception"); } catch (...) {}
+        }
+    });
 }
 #endif
 void DisplayRuntime::Shutdown() {
@@ -99,6 +123,10 @@ void DisplayRuntime::SetWritable(int fd, bool enabled) {
     while (result < 0 && errno == EINTR);
 }
 void DisplayRuntime::RunLoop() {
+#ifdef LUDASHI_HOST_TEST
+    if (std::getenv("LUDASHI_HOST_THROW_SERVER_LOOP"))
+        throw std::runtime_error("Simulated DisplayRuntime server-loop failure");
+#endif
     for (;;) {
         int timeout;
         bool pendingPresents;
