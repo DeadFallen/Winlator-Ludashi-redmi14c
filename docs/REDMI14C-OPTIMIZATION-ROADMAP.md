@@ -18,9 +18,9 @@ Status labels: **Done** means implementation and the previously recorded checks 
 
 | Stage | Scope | Status | Notes / exit criteria |
 |---|---|---|---|
-| 1 | JNI and memory cleanup | **Done, regression watch** | Earlier cleanup/audit completed. Keep lifecycle, ownership, JNI references and allocation paths covered by tests. |
-| 2 | Threads and synchronization | **Done, regression watch** | Earlier synchronization fixes were tested on-device. Preserve bounded waits, lock ordering and safe teardown; run stress tests after related changes. |
-| 3 | EGL and DisplayX | **Implementation largely complete; validation ongoing** | EGL/DisplayX synchronization and renderer work has been integrated and previously exercised. Host Mesa tests are supplemental. Resize flicker/window disappearance during resize remains a known deferred issue because the attempted fix did not resolve it. |
+| 1 | JNI and memory cleanup | **Implementation complete; expanded regression audit in progress** | Earlier cleanup remains in place. Current CI now rechecks JNI entry points, global/local reference handling, drawable/AHardwareBuffer ownership, backing-resource lifetime and cleanup under sanitizers. Device memory-pressure validation remains open. |
+| 2 | Threads and synchronization | **Implementation complete; expanded regression audit in progress** | Earlier synchronization fixes were tested on-device. Current CI rechecks fence retirement, concurrent Draw/wait, scene wakeups, Present completion, DisplayX bridge teardown and lock-sensitive resource release. Long-session device validation remains open. |
+| 3 | EGL and DisplayX | **Implementation largely complete; host and Android-link validation in progress** | EGL/DisplayX renderer lifecycle and synchronization are being re-audited. Mesa exercises the EGL renderer's real GL path; Android NDK CI links the production ARM64 EGL/DisplayX/JNI sources. Neither proves Mali behavior. Resize flicker/window disappearance during resize remains deferred because the attempted fix did not resolve it. |
 | 4 | Vulkan renderer and native integration | **In progress** | Audit swapchain lifecycle, acquire/present/fence ordering, AHardwareBuffer import/cache lifetime, command replay/cache invalidation, synchronization, memory pressure and fallback behavior. Require real-device Vulkan validation before claiming completion. |
 | 5 | Mali-facing adaptation | **Pending** | Validate supported formats/extensions, AHardwareBuffer paths, present modes, memory behavior and driver-specific fallbacks on the stock Redmi 14C graphics stack. No OS/system-driver replacement. |
 | 6 | CPU and translation layers (Box64/FEX) | **Pending** | Audit defaults, thread scheduling, translation overhead and compatibility across workloads. Avoid per-game hacks; compare performance and stability before changing presets. |
@@ -60,7 +60,7 @@ A host test passing is not sufficient to mark a device-dependent stage complete.
 
 ## Current execution order
 
-1. Repair and prove the host native-test workflow (its first run failed during Android SDK setup, before compilation or tests ran).
+1. Repair and prove the host native-test workflow. The native harness and Vulkan helper tests already pass; the first EGL run exposed two test-build portability errors, now corrected. The expanded run also covers earlier JNI, memory, window, thread and synchronization stages.
 2. Complete the Stage 4 Vulkan code audit and add targeted regression tests for any confirmed defect.
 3. Review Stage 3 EGL/DisplayX resource lifetime and cache behavior without reopening the deferred resize-flicker change unless new evidence appears.
 4. Implement Stage 5 Mali-facing capability/fallback handling and validate on-device.
