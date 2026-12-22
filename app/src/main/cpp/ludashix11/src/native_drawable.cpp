@@ -56,13 +56,7 @@ void NativeDrawable::WritePixels(const u8* src, s16 sx, s16 sy, s16 dx, s16 dy,
 
     // Preserve overlapping self-copies before releasing a read mapping or forking CPU storage.
     std::vector<u8> copy;
-    if (buffer) {
-        Mapping source(*this, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN);
-        if (src == source.Data()) {
-            copy.assign(src, src + size_t(stride) * height);
-            src = copy.data();
-        }
-    } else if (src == pixels->data()) {
+    if (!buffer && src == pixels->data()) {
         copy.assign(src, src + size_t(stride) * height);
         src = copy.data();
     }
