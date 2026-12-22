@@ -8,6 +8,18 @@
 
 namespace ludashi::x11 {
 class NativeDrawable final {
+    class Mapping {
+    public:
+        Mapping(NativeDrawable&, u64 usage);
+        ~Mapping();
+        Mapping(const Mapping&) = delete;
+        Mapping& operator=(const Mapping&) = delete;
+        void* Data() const { return data; }
+    private:
+        NativeDrawable& owner;
+        void* data{};
+        bool locked{};
+    };
 public:
     NativeDrawable(u16 w, u16 h, u8 depth, AHardwareBuffer* buffer = nullptr);
     ~NativeDrawable();
@@ -24,7 +36,6 @@ public:
     void FillRect(s32, s32, u32, u32, u32);
     void DrawLines(const xPoint*, u32, u32, u32);
     void DrawPolySegments(const xSegment*, u32, u32, u32);
-    void* Map();
     u32 GetStride() const { return stride; }
     AHardwareBuffer* HardwareBuffer() const { return buffer; }
     sp<const std::vector<u8>> Pixels() const { return pixels; }
@@ -39,16 +50,15 @@ public:
     u64 ID() const { return id; }
 private:
     void Writable();
-    void FillClipped(s32 left, s32 top, s32 right, s32 bottom, u32 color, u8*& destination);
-    void Line(xPoint a, xPoint b, u32 color, u32 width, u8*& destination);
+    bool LineVisible(xPoint a, xPoint b, u32 width) const;
+    void FillClipped(s32 left, s32 top, s32 right, s32 bottom, u32 color, u8* destination);
+    void Line(xPoint a, xPoint b, u32 color, u32 width, u8* destination);
     const u16 width, height;
     const u8 depth;
     AHardwareBuffer* buffer{};
     sp<std::vector<u8>> pixels;
     u32 stride{};
     u64 revision{1}, id{};
-    void* mapped{};
-    bool locked{}, contentReady{}, scenePending{};
+    bool contentReady{}, scenePending{};
 };
 }
-
