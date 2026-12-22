@@ -30,8 +30,8 @@ harness = r'''
 struct Drawable { int id{},width{},height{},stride{},format{},sync_fence{}; bool isDisplayX{},isDirectContent{};void* drawableObj{};AHardwareBuffer* ahb{}; };
 struct Window { int id{},width{32},height{32}; uint64_t generation{1}; Window* parent{},*surface{}; Drawable* externalContent{};void* windowObj{}; };
 struct WindowManager { std::map<int,Window*> windows;Window* getWindow(int id){auto i=windows.find(id);return i==windows.end()?nullptr:i->second;} };
-struct JNIEnv { template<class...T> void CallVoidMethod(T...){} };
-struct Cache { JNIEnv env; int updateFrameRating{};JNIEnv* getEnv(){return &env;}void detachEnv(JNIEnv*){} };
+struct JNIEnv { template<class...T> void CallVoidMethod(T...){} bool ExceptionCheck(){return false;} void ExceptionClear(){} };
+struct JavaVM { int DetachCurrentThread(){return 0;} };\nstruct Cache { JNIEnv env; JavaVM vmValue,*vm{&vmValue}; int updateFrameRating{};JNIEnv* getEnv(bool* attached){if(attached)*attached=false;return &env;}void detachEnv(JNIEnv*){} };
 struct Server { std::atomic<bool> isShowFPS{false};void* xserverDisplayActivity{}; };
 struct ASurfaceTransactionStats {};
 struct DisplayX {
