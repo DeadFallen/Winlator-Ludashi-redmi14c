@@ -207,6 +207,20 @@ int main() {
         assert(TestHintCreated() == 2);
     }
     assert(TestControls() == TestReleased());
+    // If even the detach transaction cannot be allocated, release native control references directly.
+    {
+        const int controlsBefore = TestControls(), releasedBefore = TestReleased();
+        auto renderer = CreateNativeDisplayXRenderer(640, 480, config);
+        renderer->Surface(new ANativeWindow);
+        NativeFrame frame;
+        frame.entries.push_back({image, nullptr, image->Pixels(), image->Revision(), 0, 0, true, 1});
+        assert(renderer->Draw(frame));
+        TestFinish(); renderer->Drain();
+        TestFailNextTransaction();
+        renderer->Surface(nullptr);
+        assert(TestControls() - controlsBefore == TestReleased() - releasedBefore);
+    }
+    assert(TestControls() == TestReleased());
     // Neither fake nor true DisplayX should add an ANativeWindow backing layer.
     assert(testNativeWindowLocks == 0 && testNativeWindowPosts == 0);
     TestReset();

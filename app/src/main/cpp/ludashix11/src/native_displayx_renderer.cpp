@@ -130,6 +130,20 @@ class DisplayXNativeRenderer final : public NativeRenderer {
     APerformanceHintSession *hint{};
     std::unordered_map<u64, Layer> layers;
     sp<Queue> queue = std::make_shared<Queue>();
+    ASurfaceTransaction *CreateTransaction() {
+        auto *transaction = CreateTransaction();
+        if (!transaction)
+            throw std::runtime_error("Cannot create X++ DisplayX SurfaceControl transaction");
+        return transaction;
+    }
+    void ReleaseSurfaceControls() noexcept {
+        if (!api) return;
+        for (auto &[key, layer] : layers)
+            if (layer.control) api->release(layer.control);
+        layers.clear();
+        if (root) api->release(root);
+        root = nullptr;
+    }
     bool fullscreen{}, cursorVisible{true};
     bool overlayBuffers[2]{true, true};
     float zoom{1}, refresh{60};
@@ -313,13 +327,16 @@ class DisplayXNativeRenderer final : public NativeRenderer {
     DisplayXNativeRenderer(int w, int h, const NativeRendererConfig &options)
         : config(options), width(w), height(h) {}
     ~DisplayXNativeRenderer() override {
-        try {
-            PrepareSurfaceChange();
-            Drain();
-            Surface(nullptr);
-        } catch (...) {
+        try { PrepareSurfaceChange(); } catch (...) {}
+        try { Drain(); } catch (...) {}
+        try { Surface(nullptr); } catch (...) {
+            ReleaseSurfaceControls();
+            if (hint && api && api->closeHint) api->closeHint(hint);
+            hint = nullptr;
+            if (window) ANativeWindow_release(window);
+            window = nullptr;
         }
-        if (reusableTransaction) api->destroy(reusableTransaction);
+        if (reusableTransaction && api) api->destroy(reusableTransaction);
     }
     void PrepareSurfaceChange() override {
         if (!root)
@@ -337,19 +354,23 @@ class DisplayXNativeRenderer final : public NativeRenderer {
     }
     void Surface(ANativeWindow *next) override {
         if (root) {
-            auto *transaction = api->transaction();
-            for (auto &[key, layer] : layers) {
-                api->buffer(transaction, layer.control, nullptr, -1);
-                api->reparent(transaction, layer.control, nullptr);
-                api->release(layer.control);
+            ASurfaceTransaction *transaction{};
+            try { transaction = CreateTransaction(); }
+            catch (...) { ReleaseSurfaceControls(); }
+            if (transaction) {
+                for (auto &[key, layer] : layers) {
+                    api->buffer(transaction, layer.control, nullptr, -1);
+                    api->reparent(transaction, layer.control, nullptr);
+                    api->release(layer.control);
+                }
+                layers.clear();
+                api->visibility(transaction, root, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+                api->reparent(transaction, root, nullptr);
+                api->apply(transaction);
+                api->destroy(transaction);
+                api->release(root);
+                root = nullptr;
             }
-            layers.clear();
-            api->visibility(transaction, root, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
-            api->reparent(transaction, root, nullptr);
-            api->apply(transaction);
-            api->destroy(transaction);
-            api->release(root);
-            root = nullptr;
         }
         if (hint) {
             api->closeHint(hint);
@@ -413,7 +434,7 @@ class DisplayXNativeRenderer final : public NativeRenderer {
             ++layoutRevision;
         }
         auto *transaction = std::exchange(reusableTransaction, nullptr);
-        if (!transaction) transaction = api->transaction();
+        if (!transaction) transaction = CreateTransaction();
         struct Guard {
             SurfaceAPI *api;
             ASurfaceTransaction *value;

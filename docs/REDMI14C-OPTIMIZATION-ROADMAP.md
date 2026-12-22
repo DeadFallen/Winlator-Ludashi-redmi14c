@@ -452,3 +452,16 @@ Fault injection активируется только переменными о�
 - Добавлена регрессия с заведомо недействительным FD: Draw обязан завершиться ошибкой, completion должен произойти ровно один раз, а число принятых fence в SurfaceControl mock не должно увеличиться.
 
 Проверка: изменение должно пройти полный host regression suite, DisplayX production adapter test и Android ARM64 link. Host API-модель подтверждает отказ от небезопасной отправки, но не заменяет тест на SurfaceFlinger реального устройства. Vulkan/PanVK/DXVK/VKD3D не затрагивались; APK не собирался.
+
+
+### 22.12.2026 — DisplayX: отказоустойчивая очистка при недоступной транзакции
+
+Аудит SurfaceControl lifecycle выявил два связанных риска: `ASurfaceTransaction_create()` не проверялся на `nullptr`, а деструктор объединял `PrepareSurfaceChange`, `Drain` и `Surface(nullptr)` в один `try`. Сбой подготовки поверхности мог пропустить ожидание уже отправленных кадров и освобождение root/layer/window.
+
+Исправления:
+- Все места создания транзакций проходят через `CreateTransaction()`, который проверяет `nullptr` и сообщает контролируемую ошибку вместо передачи нулевого указателя в SurfaceControl API.
+- Очистка в деструкторе разделена на независимые этапы: подготовка, Drain и detach выполняются независимо друг от друга.
+- Если транзакцию нельзя создать при detach, renderer освобождает собственные ссылки на дочерние SurfaceControl и root, затем закрывает performance hint и освобождает ANativeWindow. Это аварийный fallback; штатный путь по-прежнему очищает буферы транзакцией перед release.
+- Добавлена fault-injection регрессия: SurfaceControl mock возвращает nullptr для одной транзакции, после чего деструктор обязан освободить все созданные control references.
+
+Проверка: полный native CI, включая production DisplayX adapter и Android ARM64 link. Тест модели API проверяет владение ссылками и аварийный путь, но не подменяет runtime-проверку SurfaceFlinger на устройстве. Vulkan/PanVK/DXVK/VKD3D не затрагивались; APK не собирался.

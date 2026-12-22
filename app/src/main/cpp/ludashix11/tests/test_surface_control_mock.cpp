@@ -24,6 +24,8 @@ static std::vector<ASurfaceControl *> controls;
 static std::vector<std::pair<void *, ASurfaceTransaction_OnComplete>> completions;
 static std::mutex mutex;
 static int created{}, released{}, fences{}, properties{}, transactions{};
+static bool failNextTransaction{};
+extern "C" void TestFailNextTransaction() { failNextTransaction = true; }
 extern "C" int TestTransactions() { return transactions; }
 extern "C" int TestProperties() { return properties; }
 static int64_t presentationTime{};
@@ -41,9 +43,11 @@ extern "C" ASurfaceControl *ASurfaceControl_createFromWindow(ANativeWindow *, co
 extern "C" void ASurfaceControl_release(ASurfaceControl *control) {
     assert(!control->released);
     control->released = true;
+    if (control->buffer) { AHardwareBuffer_release(control->buffer); control->buffer = nullptr; }
     ++released;
 }
 extern "C" ASurfaceTransaction *ASurfaceTransaction_create() {
+    if (std::exchange(failNextTransaction, false)) return nullptr;
     ++transactions;
     return new ASurfaceTransaction;
 }
