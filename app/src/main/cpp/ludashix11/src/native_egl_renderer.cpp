@@ -283,7 +283,7 @@ class EGLNativeRenderer final : public NativeRenderer {
         EGLint format{};
         eglGetConfigAttrib(display, eglConfig, EGL_NATIVE_VISUAL_ID, &format);
         ANativeWindow_setBuffersGeometry(window, 0, 0, format);
-        surface = eglCreateWindowSurface(display, eglConfig, window, nullptr);
+        surface = eglCreateWindowSurface(display, eglConfig, reinterpret_cast<EGLNativeWindowType>(window), nullptr);
         Require(surface != EGL_NO_SURFACE && eglMakeCurrent(display, surface, surface, context),
                 "Cannot attach X++ EGL surface");
         eglSwapInterval(display, 1); // Preserve the legacy EGL compositor swap behavior.
