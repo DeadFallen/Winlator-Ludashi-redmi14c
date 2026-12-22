@@ -693,7 +693,13 @@ void NativeScreen::Worker() {
     // Frames retain the AHBs until the corresponding GPU sampling fences signal.
     // Draw owns context changes. A separate worker retires previously published
     // submissions while Draw may be blocked in acquire/present for another slot.
-    std::deque<NativeFrame> inFlight;
+    // Every backend limits outstanding submissions to at most three:
+    // EGL=3, DisplayX=1/3, Vulkan=2. Reserve before the first Draw so
+    // registering an already-submitted frame never allocates.
+    std::vector<NativeFrame> inFlight;
+    inFlight.reserve(3);
+    static_assert(std::is_nothrow_move_constructible_v<NativeFrame>);
+    static_assert(std::is_nothrow_move_assignable_v<NativeFrame>);
     std::vector<NativeFrame> recycled;
     recycled.reserve(4);
     auto clearFrame = [](NativeFrame& frame) {
@@ -726,7 +732,7 @@ void NativeScreen::Worker() {
                     metricRetired.fetch_add(1, std::memory_order_relaxed);
                 }
                 retired = std::move(inFlight.front());
-                inFlight.pop_front();
+                inFlight.erase(inFlight.begin());
                 gpuPending = inFlight.size();
                 cv.notify_all();
             }
@@ -827,7 +833,8 @@ void NativeScreen::Worker() {
             cv.wait(lock, [&] {
                 if (stop || surfaceDirty) return true;
                 if (!dirty) return false;
-                if (hasSurface && renderer && !renderer->ReadyToDraw()) {
+                if (hasSurface && renderer &&
+                    (inFlight.size() >= inFlight.capacity() || !renderer->ReadyToDraw())) {
                     if (DiagnosticsEnabled()) ++metricBusy;
                     return false;
                 }
@@ -922,7 +929,10 @@ void NativeScreen::Worker() {
         {
             std::lock_guard lock(state);
             if (submitted) {
-                inFlight.push_back(std::move(frame));
+                // Capacity was checked before Draw while holding state, and
+                // retirement is the only other mutator under the same lock.
+                // This move is noexcept and cannot allocate after GPU submit.
+                inFlight.emplace_back(std::move(frame));
             }
             if (frameGenRequested.load(std::memory_order_relaxed)) visualState = renderer->VisualState();
             gpuPending = inFlight.size();
