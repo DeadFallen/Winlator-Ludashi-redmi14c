@@ -172,7 +172,15 @@ class DisplayXNativeRenderer final : public NativeRenderer {
             if (AHardwareBuffer_allocate(&description, &buffer))
                 throw std::runtime_error("Cannot allocate X++ DisplayX backing buffer");
         }
-        auto result = std::make_shared<HardwareBuffer>(buffer);
+        sp<HardwareBuffer> result;
+        try {
+            result = std::make_shared<HardwareBuffer>(buffer);
+        } catch (...) {
+            // The allocation owns the initial AHardwareBuffer reference until
+            // the shared wrapper has acquired its independent reference.
+            AHardwareBuffer_release(buffer);
+            throw;
+        }
         AHardwareBuffer_release(buffer);
         AHardwareBuffer_describe(buffer, &description);
         void *address{};
