@@ -35,7 +35,7 @@ public:
         if (traceShutdown) {
             std::lock_guard lock(pendingMutex);
             std::cerr << "HostRenderer destroyed drained=" << drained
-                      << " pending=" << pending.size() << '\\n';
+                      << " pending=" << pending.size() << '\n';
         }
         if (surface) ANativeWindow_release(surface);
     }
