@@ -130,7 +130,19 @@ struct NativeDisplayXBridge::Impl {
                 continue;
             }
             try {
-                clients.push_back({peer, std::thread([this, peer] { Run(peer); })});
+                clients.push_back({peer, std::thread([this, peer] {
+                    try {
+                        Run(peer);
+                    } catch (const std::exception& e) {
+                        try { diagnostics::Write(diagnostics::Severity::Error,
+                            "DisplayX peer worker escaped cleanup: {}", e.what()); } catch (...) {}
+                        peer->Stop();
+                    } catch (...) {
+                        try { diagnostics::Write(diagnostics::Severity::Error,
+                            "DisplayX peer worker escaped cleanup with unknown exception"); } catch (...) {}
+                        peer->Stop();
+                    }
+                })});
             } catch (const std::system_error &) {
                 peer->Stop();
             }
