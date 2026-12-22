@@ -43,7 +43,9 @@ public:
     void Options(bool, bool, int, float, float) override {}
     bool ReadyToDraw() const override {
         std::lock_guard lock(pendingMutex);
-        if (throwReadyAfterSubmit && !pending.empty() && !readyExceptionInjected.exchange(true))
+        const bool submittedPresent = std::ranges::any_of(pending,
+            [](const auto& frame) { return frame.hasPresent; });
+        if (throwReadyAfterSubmit && submittedPresent && !readyExceptionInjected.exchange(true))
             throw std::runtime_error("Simulated ReadyToDraw failure after GPU submission");
         return pending.size() < pendingLimit;
     }
@@ -132,7 +134,8 @@ public:
             for (const auto& entry : frame.entries) if (entry.external) external.push_back(entry.external);
             const bool busy = !sampled.empty() || !external.empty();
             pending.push_back({std::chrono::steady_clock::now() +
-                             std::chrono::milliseconds(busy ? fenceDelay : 0), std::move(external)});
+                             std::chrono::milliseconds(busy ? fenceDelay : 0), std::move(external),
+                             !sampled.empty()});
             drained = false;
         }
         // Model a GPU fence followed by blocking FIFO presentation. Producer
@@ -148,7 +151,11 @@ public:
     ANativeWindow* surface{};
     mutable std::mutex pendingMutex;
     size_t pendingLimit{2};
-    struct Pending { std::chrono::steady_clock::time_point deadline; std::vector<sp<NativeExternalFrame>> external; };
+    struct Pending {
+        std::chrono::steady_clock::time_point deadline;
+        std::vector<sp<NativeExternalFrame>> external;
+        bool hasPresent{};
+    };
     std::deque<Pending> pending;
     int fenceDelay{}, blockDelay{}, acquireDelay{};
     bool traceScene{}, traceShutdown{}, throwReadyAfterSubmit{};
