@@ -60,8 +60,19 @@ A host test passing is not sufficient to mark a device-dependent stage complete.
 
 ## Current execution order
 
-1. Repair and prove the host native-test workflow. The native harness and Vulkan helper tests already pass; the first EGL run exposed two test-build portability errors, now corrected. The expanded run also covers earlier JNI, memory, window, thread and synchronization stages.
-2. Complete the Stage 4 Vulkan code audit and add targeted regression tests for any confirmed defect.
-3. Review Stage 3 EGL/DisplayX resource lifetime and cache behavior without reopening the deferred resize-flicker change unless new evidence appears.
-4. Implement Stage 5 Mali-facing capability/fallback handling and validate on-device.
-5. Continue through CPU/translators, memory and final stabilization.
+1. Close the current native CI run and fix any test-harness or production-code failures it exposes. A running or cancelled job is not a pass.
+2. Finish the Stage 1–2 audit and debugging: JNI attachment/detachment, reference ownership, memory/resource cleanup, thread shutdown, fence retirement and synchronization. Record each confirmed issue, fix and regression check here.
+3. Finish the Stage 3 EGL/DisplayX audit and debugging: EGL display/config/context/surface lifecycle, ANativeWindow ownership, surface recreation, frame submission/retirement, DisplayX completion callbacks and resource lifetime. Record findings and test evidence here. Keep resize flicker deferred unless new evidence identifies a safe fix.
+4. Only after Stages 1–3 are audited, debugged, regression-checked and documented, resume Stage 4 Vulkan. Until then, do not modify Vulkan, PanVK or DXVK.
+5. Then continue to Mali-facing behavior, CPU/translators, memory and final stabilization in roadmap order.
+
+## Audit log
+
+### 2026-12-22 — EGL/DisplayX lifecycle review
+
+- Reviewed the production EGL renderer's initialization failure cleanup, GLES program creation, CPU texture uploads, AHardwareBuffer/EGLImage import ownership, fence creation/retirement, surface detach/recreation and destructor cleanup.
+- Reviewed the production DisplayX renderer's SurfaceControl root/layer teardown, buffer detachment, completion callback ownership, bounded in-flight queue, surface recreation and delayed completion handling.
+- Reviewed NativeScreen::Worker: it serializes surface replacement with Drain(), retains submitted frame resources until retirement, and releases retired frame references outside the scene-state lock. The EGL and DisplayX adapters both have explicit surface-loss/drain coverage in their renderer tests.
+- No production EGL/DisplayX defect has been confirmed from this source review alone. No speculative renderer changes were made. Host Mesa and mocked SurfaceControl tests still need a successful current CI run; neither can certify Mali behavior.
+- Current CI run: [51056563921](https://github.com/DeadFallen/Winlator-Ludashi-redmi14c/actions/runs/51056563921). At the time of this entry, the broad JNI/memory/thread/synchronization regression step was still running. Result pending.
+- Next audit focus: JNI thread attachment and reference lifetime, drawable mutation/snapshot ownership, renderer shutdown under pending submissions, and DisplayX callback/queue behavior under teardown.
