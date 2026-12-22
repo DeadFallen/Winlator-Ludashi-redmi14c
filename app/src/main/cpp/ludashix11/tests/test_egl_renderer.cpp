@@ -129,6 +129,13 @@ int main() {
         assert(imports == 1);
         assert(renderer->Drain() == 2);
         assert(renderer->VisualState().ready && !renderer->VisualState().supported);
+        // The EGL fence queue is bounded to NativeScreen's three in-flight slots.
+        // A fourth direct submission must be rejected before reaching eglSwapBuffers.
+        assert(renderer->Draw(frame));
+        assert(renderer->Draw(frame));
+        assert(renderer->Draw(frame));
+        assert(!renderer->Draw(frame));
+        assert(renderer->Drain() == 3);
         renderer->Surface(nullptr);
         renderer->Surface(new ANativeWindow);
         assert(renderer->Draw(frame));

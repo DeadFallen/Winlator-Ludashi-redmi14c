@@ -425,3 +425,18 @@ Fault injection активируется только переменными о�
 Проверка: требуется новый полный native CI, включая host regression и Android ARM64 EGL/DisplayX/JNI link. Эти host/API-модель тесты не заменяют runtime-проверку SurfaceControl на Redmi 14C.
 
 Изменение не затрагивает нормальную синхронизацию кадров, очереди, протокол или алгоритмы рендеринга. Vulkan/PanVK/DXVK/VKD3D не менялись. APK не собирался.
+
+
+### 22.12.2026 — EGL fence queue: no allocation after frame submission
+
+Повторный аудит EGL retirement выявил несогласованность с уже установленным контрактом NativeScreen: внешний список in-flight кадров заранее резервирует три элемента, но внутренний список EGLSyncKHR был std::deque. Добавление fence в deque происходило после успешного eglSwapBuffers. При исключении выделения памяти кадр уже был отправлен GPU, однако fence не попадал в очередь retirement; локальный EGLSyncKHR также не имел RAII-владельца.
+
+Исправление:
+- Внутренняя очередь EGLSyncKHR заменена на vector с предварительным reserve ровно трёх элементов, соответствующих MaxInFlightFrames NativeScreen.
+- Draw проверяет ReadyToDraw до начала рендеринга. Четвёртая параллельная отправка отклоняется до GL-команд и eglSwapBuffers.
+- Retirement удаляет завершённый первый fence из vector; очередь остаётся ограниченной, а push_back после swap не выделяет память.
+- EGL Mesa test расширен: три отправки принимаются, четвёртая отклоняется, Drain завершает все три.
+
+Проверка: требуется полный native CI, включая реальный Mesa/GLES harness и Android ARM64 link. Mesa подтверждает программный EGL путь, но не поведение Mali-G52 на Redmi 14C.
+
+Изменение не меняет шейдеры, формат буферов, swap interval, синхронизацию EGL fence или политику кадровой очереди NativeScreen. Vulkan/PanVK/DXVK/VKD3D не менялись. APK не собирался.

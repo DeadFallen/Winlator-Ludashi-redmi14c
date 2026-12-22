@@ -53,7 +53,10 @@ class EGLNativeRenderer final : public NativeRenderer {
     std::unordered_map<u64, Texture> cpuTextures;
     std::unordered_map<AHardwareBuffer *, Texture> imports;
     std::mutex pendingMutex;
-    std::deque<EGLSyncKHR> pending;
+    // NativeScreen caps EGL submissions at three. Reserve this queue before
+    // rendering so registering a fence after eglSwapBuffers cannot allocate.
+    static constexpr size_t MaxPending = 3;
+    std::vector<EGLSyncKHR> pending;
     void Delete(Texture &texture, bool current = true) {
         if (current && texture.name)
             glDeleteTextures(1, &texture.name);
@@ -226,7 +229,7 @@ class EGLNativeRenderer final : public NativeRenderer {
                 break;
             Require(status == EGL_CONDITION_SATISFIED_KHR, "X++ EGL fence wait failed");
             eglDestroySyncKHR(display, pending.front());
-            pending.pop_front();
+            pending.erase(pending.begin());
             ++count;
         }
         return count;
@@ -234,7 +237,9 @@ class EGLNativeRenderer final : public NativeRenderer {
 
   public:
     EGLNativeRenderer(int w, int h, const NativeRendererConfig &options)
-        : width(w), height(h), config(options) {}
+        : width(w), height(h), config(options) {
+        pending.reserve(MaxPending);
+    }
     ~EGLNativeRenderer() override {
         try {
             Drain();
@@ -290,7 +295,7 @@ class EGLNativeRenderer final : public NativeRenderer {
         InitializeProgram();
     }
     bool Draw(NativeFrame &frame, const NativeFrameLatch &latch) override {
-        if (surface == EGL_NO_SURFACE)
+        if (surface == EGL_NO_SURFACE || !ReadyToDraw())
             return false;
         bool submitted = false;
         struct FailedDraw {
@@ -359,7 +364,7 @@ class EGLNativeRenderer final : public NativeRenderer {
     bool ReadyToDraw() const override {
         auto *self = const_cast<EGLNativeRenderer *>(this);
         std::lock_guard lock(self->pendingMutex);
-        return self->pending.size() < 3;
+        return self->pending.size() < MaxPending;
     }
     size_t PollCompleted(size_t limit) override {
         std::lock_guard lock(pendingMutex);
