@@ -27,7 +27,7 @@ target_compile_features(xpp_backend_test PRIVATE cxx_std_20)
 target_compile_definitions(xpp_backend_test PRIVATE FMT_HEADER_ONLY=1)
 target_compile_options(xpp_backend_test PRIVATE -include ${ROOT}/include/common.h)
 target_include_directories(xpp_backend_test PRIVATE ${ROOT} ${ROOT}/include ${ROOT}/third_party)
-target_link_libraries(xpp_backend_test PRIVATE android log EGL GLESv2 atomic)
+target_link_libraries(xpp_backend_test PRIVATE android log EGL GLESv2 dl atomic)
 target_link_options(xpp_backend_test PRIVATE -Wl,--no-undefined)
 ''')
     (folder / 'factory.cpp').write_text('''
