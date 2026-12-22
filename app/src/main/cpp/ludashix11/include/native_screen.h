@@ -201,6 +201,7 @@ public:
     void ProtocolError(int client, u8 opcode, u8 minor, u8 code, u32 resource);
     bool DiagnosticsEnabled() const { return diagnostics.load(std::memory_order_relaxed); }
     std::string LastError();
+    void RecordError(const char* message) noexcept;
     std::atomic<u64> presentedCount{0};
     // Accessed only under DisplayRuntime::Lock; disabled HUD adds one branch per update.
     void SetHudEnabled(bool enabled) { hudEnabled = enabled; hudWindow = 0; hudFrames = 0; }
