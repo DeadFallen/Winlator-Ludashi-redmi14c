@@ -98,6 +98,19 @@ int main(int argc,char**) {
             Check(pixels == initial);
             Check(ahb->locks == ahb->unlocks && !ahb->locked);
         }
+        // Failed lock attempts must not leak a lock or advance drawable content revisions.
+        const auto revision = hardware.Revision();
+        ahb->failNextLock = true;
+        bool denied = false;
+        try { (void)Read(hardware); } catch (const BadAccessError&) { denied = true; }
+        Check(denied && hardware.Revision() == revision);
+        Check(ahb->locks == ahb->unlocks && !ahb->locked);
+        ahb->failNextLock = true;
+        denied = false;
+        try { hardware.WritePixels(initial.data(),0,0,0,0,31,23,31); }
+        catch (const BadAccessError&) { denied = true; }
+        Check(denied && hardware.Revision() == revision);
+        Check(ahb->locks == ahb->unlocks && !ahb->locked);
     }
     Check(ahb->refs == 1);
     AHardwareBuffer_release(ahb);
