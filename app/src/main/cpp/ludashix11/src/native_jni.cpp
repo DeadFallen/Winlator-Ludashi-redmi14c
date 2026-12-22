@@ -125,13 +125,17 @@ extern "C" JNIEXPORT jlong JNICALL JNI_NAME(nativeCreate)(JNIEnv* env, jclass, j
         std::lock_guard lock(sessions_mutex); jlong handle = next_session++;
         sessions.emplace(handle, std::move(server)); return handle;
     } catch (const std::exception& e) { fail(env, e.what()); return 0; }
+    catch (...) { fail(env, "Unknown native exception while creating X11 runtime"); return 0; }
 }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeStart)(JNIEnv* env, jclass, jlong handle, jstring path, jstring shm) {
     auto server = session(handle); if (!server) return;
-    JavaString socketPath(env, path), shmPath(env, shm);
-    if (!socketPath.text || !shmPath.text) return;
-    try { auto lock = server->Lock(); server->Start(socketPath.text, shmPath.text); }
-    catch (const std::exception& e) { fail(env, e.what()); }
+    try {
+        JavaString socketPath(env, path), shmPath(env, shm);
+        if (!socketPath.text || !shmPath.text) return;
+        auto lock = server->Lock();
+        server->Start(socketPath.text, shmPath.text);
+    } catch (const std::exception& e) { fail(env, e.what()); }
+    catch (...) { fail(env, "Unknown native exception while starting X11 runtime"); }
 }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeDestroy)(JNIEnv*, jclass, jlong handle) {
     std::shared_ptr<ludashi::x11::DisplayRuntime> server;
@@ -142,8 +146,12 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeDestroy)(JNIEnv*, jclass, jlong
 }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeSurface)(JNIEnv* env, jclass, jlong handle, jobject surface) {
     auto server = session(handle); if (!server) return;
-    auto* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
-    server->UpdateSurface(window);
+    try {
+        auto* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
+        if (env->ExceptionCheck()) { if (window) ANativeWindow_release(window); return; }
+        server->UpdateSurface(window);
+    } catch (const std::exception& e) { fail(env, e.what()); }
+    catch (...) { fail(env, "Unknown native exception while updating native surface"); }
 }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeFrameTimeline)(JNIEnv*, jclass, jlong handle, jlong id) {
     auto server = session(handle);
@@ -184,12 +192,15 @@ extern "C" JNIEXPORT jlong JNICALL JNI_NAME(nativeVisualOptions)(JNIEnv* env, jc
     options.frameGen = frameGen; options.multiplier = multiplier; options.targetRate = targetRate;
     options.flowScale = flowScale; options.refresh = refresh;
     options.frameGenEngine = engine == 1 ? 1 : 0;
-    if (cache) {
-        JavaString path(env, cache);
-        if (!path.text) return 0;
-        options.frameGenCache = path.text;
-    }
-    return server->GetScreen().SetVisualOptions(std::move(options));
+    try {
+        if (cache) {
+            JavaString path(env, cache);
+            if (!path.text) return 0;
+            options.frameGenCache = path.text;
+        }
+        return server->GetScreen().SetVisualOptions(std::move(options));
+    } catch (const std::exception& e) { fail(env, e.what()); return 0; }
+    catch (...) { fail(env, "Unknown native exception while updating visual options"); return 0; }
 }
 extern "C" JNIEXPORT jlongArray JNICALL JNI_NAME(nativeVisualState)(JNIEnv* env, jclass, jlong handle) {
     auto server = session(handle); if (!server) return nullptr;
@@ -298,6 +309,7 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeHudEnabled)(JNIEnv*, jclass, jl
 }
 extern "C" JNIEXPORT jobjectArray JNICALL JNI_NAME(nativeHudSnapshot)(JNIEnv* env, jclass, jlong handle) {
     auto server = session(handle); if (!server) return nullptr;
+    try {
     std::string values[4];
     {
         auto lock = server->Lock();
@@ -328,5 +340,7 @@ extern "C" JNIEXPORT jobjectArray JNICALL JNI_NAME(nativeHudSnapshot)(JNIEnv* en
         if (env->ExceptionCheck()) return nullptr;
     }
     return result;
+    } catch (const std::exception& e) { fail(env, e.what()); return nullptr; }
+    catch (...) { fail(env, "Unknown native exception while reading HUD snapshot"); return nullptr; }
 }
 
