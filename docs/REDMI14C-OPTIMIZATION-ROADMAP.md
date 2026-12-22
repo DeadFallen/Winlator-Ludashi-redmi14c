@@ -277,7 +277,7 @@ CI для этих задач не должен собирать APK.
 
 Fault injection активируется только переменными окружения host-тестового backend и не меняет Android runtime.
 
-**CI:** тест включён в workflow redmi14c-native-tests.yml. Результат нового запуска ожидается; до его завершения сценарий не считается подтверждённым. Последний завершённый до этого изменения полный CI: [51093552814](https://github.com/DeadFallen/Winlator-Ludashi-redmi14c/actions/runs/51093552814), успешно.
+**CI:** тест включён в workflow redmi14c-native-tests.yml. Первый прогон обнаружил неточность самого fault-injection: исключение могло срабатывать на короткоживущем пустом startup-кадре. Условие сужено до pending-кадра, содержащего реальный Present ticket; сообщение об исключении Worker дополнительно выводится в diagnostics. Исправленный полный CI [51097921951](https://github.com/DeadFallen/Winlator-Ludashi-redmi14c/actions/runs/51097921951) завершился успешно: host harness, новый Worker shutdown fault-injection, весь регрессионный набор, Android ARM64-линковка JNI/EGL/DisplayX, EGL на Mesa и DisplayX renderer прошли. APK не собирался.
 
 **Ограничения и остаточные риски:** тест моделирует fence и backend на host, а не Mali-G52. Он проверяет исключение после уже отправленного кадра, но не все точки отказа при создании renderer/thread и выделении памяти. Ошибка самого join() или Drain() остаётся отдельным критическим сценарием: при ней нельзя считать освобождение GPU-ресурсов безопасным. Реальная проверка на Redmi 14C по-прежнему требуется. Vulkan/PanVK/DXVK не менялись.
 
