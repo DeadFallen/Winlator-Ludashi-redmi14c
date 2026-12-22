@@ -31,18 +31,19 @@ PointerSprite::PointerSprite(NativeScreen& display, uint32_t id, int32_t hotX, i
     if (mask && (mask->GetDepth() != 1 || mask->GetWidth() != width || mask->GetHeight() != height))
         throw BadMatchError();
 
-    const auto* sourceBits = static_cast<const uint32_t*>(source.Map());
-    const auto* maskBits = mask ? static_cast<const uint32_t*>(mask->Map()) : nullptr;
-    const size_t sourceStride = source.GetStride() / sizeof(uint32_t);
-    const size_t maskStride = mask ? mask->GetStride() / sizeof(uint32_t) : 0;
+    std::vector<uint32_t> sourcePixels(size_t(width) * height);
+    std::vector<uint32_t> maskPixels(mask ? size_t(width) * height : 0);
+    source.ReadPixels(reinterpret_cast<uint8_t*>(sourcePixels.data()), 0, 0, width, height, width);
+    if (mask)
+        mask->ReadPixels(reinterpret_cast<uint8_t*>(maskPixels.data()), 0, 0, width, height, width);
     shape.resize(size_t(width) * height);
     for (size_t y = 0; y < height; ++y) {
         for (size_t x = 0; x < width; ++x) {
             auto& role = shape[y * width + x];
-            if (maskBits && !(maskBits[y * maskStride + x] & 1)) {
+            if (mask && !(maskPixels[y * width + x] & 1)) {
                 role = PixelRole::Transparent;
             } else {
-                role = (sourceBits[y * sourceStride + x] & 1) ? PixelRole::Foreground : PixelRole::Background;
+                role = (sourcePixels[y * width + x] & 1) ? PixelRole::Foreground : PixelRole::Background;
             }
         }
     }
@@ -88,15 +89,14 @@ PointerSprite::PointerSprite(NativeScreen& display, uint32_t id, uint16_t hotX, 
     : ProtocolObject(ObjectKind::PointerSprite, id), display(display), hotX(hotX), hotY(hotY),
       width(source.GetWidth()), height(source.GetHeight()) {
     if (!width || !height || hotX >= width || hotY >= height) throw BadMatchError();
-    auto converted = display.CreateDrawable(width, height, 32);
-    auto* pixels = static_cast<uint32_t*>(converted->Map());
-    const auto stride = converted->GetStride() / sizeof(uint32_t);
-    source.ReadPixels(reinterpret_cast<uint8_t*>(pixels), 0, 0, width, height, stride);
+    std::vector<uint32_t> pixels(size_t(width) * height);
+    source.ReadPixels(reinterpret_cast<uint8_t*>(pixels.data()), 0, 0, width, height, width);
     if (premultiplied) {
-        for (size_t y = 0; y < height; ++y)
-            for (size_t x = 0; x < width; ++x)
-                pixels[y * stride + x] = StraightAlpha(pixels[y * stride + x]);
+        for (auto& pixel : pixels) pixel = StraightAlpha(pixel);
     }
+    auto converted = display.CreateDrawable(width, height, 32);
+    converted->WritePixels(reinterpret_cast<const uint8_t*>(pixels.data()), 0, 0, 0, 0,
+                           width, height, width);
     image = std::move(converted);
 }
 
@@ -108,15 +108,13 @@ void PointerSprite::Recolor(uint32_t nextForeground, uint32_t nextBackground) {
 
     // Publish a fresh drawable after conversion succeeds. Render snapshots
     // can keep reading the old colors while this cursor is being recolored.
-    auto colored = display.CreateDrawable(width, height, 32);
-    auto* pixels = static_cast<uint32_t*>(colored->Map());
-    const size_t stride = colored->GetStride() / sizeof(uint32_t);
+    std::vector<uint32_t> pixels(size_t(width) * height);
     const uint32_t colors[] = {0, nextBackground, nextForeground};
-    for (size_t y = 0; y < height; ++y) {
-        for (size_t x = 0; x < width; ++x) {
-            pixels[y * stride + x] = colors[static_cast<uint8_t>(shape[y * width + x])];
-        }
-    }
+    for (size_t i = 0; i < pixels.size(); ++i)
+        pixels[i] = colors[static_cast<uint8_t>(shape[i])];
+    auto colored = display.CreateDrawable(width, height, 32);
+    colored->WritePixels(reinterpret_cast<const uint8_t*>(pixels.data()), 0, 0, 0, 0,
+                         width, height, width);
     image = std::move(colored);
     foreground = nextForeground;
     background = nextBackground;
