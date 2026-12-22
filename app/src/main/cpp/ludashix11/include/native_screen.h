@@ -50,9 +50,18 @@ struct NativeExternalFrame {
         { std::lock_guard lock(completionMutex); if (discarded) return false; claimed = true; }
         completionCv.notify_all(); return true;
     }
+    // Completion may run from a compositor callback or this object's
+    // destructor. Never let a user callback exception escape those boundaries.
+    void NotifyCompletion() noexcept {
+        try {
+            if (completion) completion();
+        } catch (...) {
+            // The bridge callback owns transport failure handling.
+        }
+    }
     void Discard() {
         { std::lock_guard lock(completionMutex); if (claimed || acknowledged.exchange(true)) return; discarded = true; }
-        if (completion) completion();
+        NotifyCompletion();
         completionCv.notify_all();
     }
     void Abandon() {
@@ -62,7 +71,7 @@ struct NativeExternalFrame {
     void Complete() {
         bool first;
         { std::lock_guard lock(completionMutex); first = !acknowledged.exchange(true); }
-        if (first && completion) completion();
+        if (first) NotifyCompletion();
         completionCv.notify_all();
     }
     ~NativeExternalFrame() { if (fence >= 0) close(fence); Complete(); }

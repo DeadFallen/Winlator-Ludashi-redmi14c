@@ -3,6 +3,7 @@
 #include <cassert>
 #include <future>
 #include <iostream>
+#include <stdexcept>
 extern "C" void TestFinish();
 extern "C" int TestProperties();
 extern "C" int TestDataSpace(int);
@@ -31,6 +32,30 @@ int main() {
     image->FillRect(0, 0, 32, 32, 0xff112233);
     auto cursor = std::make_shared<NativeDrawable>(4, 4, 32);
     cursor->FillRect(0, 0, 4, 4, 0x8000ff00);
+    {
+        int calls = 0;
+        NativeExternalFrame frame;
+        frame.completion = [&] { ++calls; throw std::runtime_error("completion failure"); };
+        frame.Complete();
+        frame.Complete();
+        assert(calls == 1); // Exceptions stay inside the frame boundary; completion is once-only.
+    }
+    {
+        int calls = 0;
+        NativeExternalFrame frame;
+        frame.completion = [&] { ++calls; throw std::runtime_error("discard failure"); };
+        frame.Discard();
+        frame.Discard();
+        assert(calls == 1);
+    }
+    {
+        int calls = 0;
+        {
+            auto frame = std::make_shared<NativeExternalFrame>();
+            frame->completion = [&] { ++calls; throw std::runtime_error("destructor failure"); };
+        }
+        assert(calls == 1); // Destructor must not propagate callback exceptions.
+    }
     {
         NativeEntry lower{image, nullptr, image->Pixels(), image->Revision(), 10, 20, true, 1, 64, 64};
         NativeEntry upper = lower;

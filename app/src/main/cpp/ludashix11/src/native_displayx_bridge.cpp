@@ -246,7 +246,14 @@ struct NativeDisplayXBridge::Impl {
                     frame->hasHdr = chain.hasHdr;
                     frame->hdr = chain.hdr;
                     frame->completion = [peer, id, index, present, mode = chain.mode] {
-                        peer->Complete(id, index, present, mode);
+                        try {
+                            peer->Complete(id, index, present, mode);
+                        } catch (...) {
+                            // Packet construction or socket locking can allocate/fail.
+                            // Retire this peer instead of leaking an exception through
+                            // the SurfaceControl completion callback or frame destructor.
+                            peer->Stop();
+                        }
                     };
                     {
                         auto lock = server.Lock();
