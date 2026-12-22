@@ -147,9 +147,14 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeDestroy)(JNIEnv*, jclass, jlong
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeSurface)(JNIEnv* env, jclass, jlong handle, jobject surface) {
     auto server = session(handle); if (!server) return;
     try {
-        auto* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
-        if (env->ExceptionCheck()) { if (window) ANativeWindow_release(window); return; }
-        server->UpdateSurface(window);
+        struct WindowRef {
+            ANativeWindow* value;
+            ~WindowRef() { if (value) ANativeWindow_release(value); }
+        } window{surface ? ANativeWindow_fromSurface(env, surface) : nullptr};
+        if (env->ExceptionCheck()) return;
+        // Transfer the acquired reference only after UpdateSurface has accepted ownership.
+        server->UpdateSurface(window.value);
+        window.value = nullptr;
     } catch (const std::exception& e) { fail(env, e.what()); }
     catch (...) { fail(env, "Unknown native exception while updating native surface"); }
 }
