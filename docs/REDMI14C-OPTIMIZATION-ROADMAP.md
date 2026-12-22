@@ -1,78 +1,199 @@
-# Redmi 14C Winlator optimization roadmap
+# Дорожная карта оптимизации Winlator для Redmi 14C
 
-**Project:** Winlator Ludashi, Redmi 14C only  
-**Branch:** `redmi14c-dev`  
-**Status date:** 2026-12-22
+> **Проект:** Winlator Ludashi  
+> **Целевое устройство:** только Redmi 14C  
+> **Рабочая ветка:** `redmi14c-dev`  
+> **Последнее обновление:** 22 декабря 2026 года  
+> **Общий статус:** аудит и отладка этапов 1–3
 
-## Mission and acceptance rules
+---
 
-Optimize the Winlator application and its native integration for the Redmi 14C (MediaTek Helio G81-Ultra / Mali-G52 MC2, 8 GB RAM). This roadmap covers Winlator itself: JNI, memory management, threads, EGL, DisplayX, Vulkan integration, Mali-facing behavior, CPU translators and app-level stability. It does not authorize changes to the Android system driver or OS.
+## 1. Цель проекта
 
-Performance and stability are equal priorities. A change is accepted only when it is correct, has bounded resource use, and does not create an unjustified regression in frame pacing, memory, compatibility or long-session behavior. Prefer measurable improvements over speculative micro-optimizations. Do not tune for one game at the expense of general compatibility.
+Оптимизировать само приложение Winlator Ludashi и его нативные компоненты для Redmi 14C:
 
-**Build policy:** intermediate APKs are not to be generated for user installation or installed. CI may compile/test native host targets. Produce a user-testable APK only at a planned validation milestone or final release, after the relevant audits and checks pass.
+- MediaTek Helio G81-Ultra;
+- графика Mali-G52 MC2;
+- 8 ГБ оперативной памяти;
+- Android 16, ARM64.
 
-## Roadmap status
+Работа ведётся на уровне Winlator: JNI, управление памятью и ресурсами, потоки и синхронизация, EGL, DisplayX, Vulkan-интеграция, взаимодействие с графикой Mali, трансляторы CPU и стабильность приложения.
 
-Status labels: **Done** means implementation and the previously recorded checks are complete; **In progress** means active work remains; **Pending** means not started; **Device validation required** means host checks cannot prove behavior on the Redmi 14C.
+**В рамках проекта не изменяются Android, системные драйверы и прошивка устройства.** Оптимизации должны оставаться внутри Winlator и его устанавливаемых компонентов.
 
-| Stage | Scope | Status | Notes / exit criteria |
+### Главные приоритеты
+
+**Производительность и стабильность равнозначны.** Нельзя улучшать одну ценой необоснованного ухудшения другой.
+
+Каждое изменение оценивается по следующим критериям:
+
+1. Корректность работы и отсутствие ошибок управления ресурсами.
+2. Отсутствие регрессий производительности и совместимости.
+3. Предсказуемое потребление памяти и ограниченная нагрузка.
+4. Корректная работа при длительной нагрузке и повторных запусках.
+5. Подтверждение тестами, а не предположениями.
+
+Оптимизация должна быть общей, а не заточенной под одну игру в ущерб остальным.
+
+### Правила сборок
+
+- Промежуточные APK для установки пользователем не создавать.
+- Не устанавливать и не предлагать промежуточные сборки.
+- В обычных проверках использовать нативные тесты и CI без упаковки APK.
+- Пользовательскую сборку создавать только на согласованном этапе проверки или перед выпуском, когда необходимые аудиты и тесты пройдены.
+
+---
+
+## 2. Состояние этапов
+
+Обозначения:
+
+- **Завершено** — реализация и предусмотренные проверки закончены.
+- **В работе** — реализация или аудит ещё продолжаются.
+- **Приостановлено** — этап намеренно отложен до выполнения условий.
+- **Ожидает начала** — работа по этапу ещё не начиналась.
+- **Нужна проверка на устройстве** — проверки на компьютере не могут подтвердить поведение на реальном Redmi 14C.
+
+| № | Направление | Текущий статус | Что требуется для завершения |
 |---|---|---|---|
-| 1 | JNI and memory cleanup | **Implementation complete; expanded regression audit in progress** | Earlier cleanup remains in place. Current CI now rechecks JNI entry points, global/local reference handling, drawable/AHardwareBuffer ownership, backing-resource lifetime and cleanup under sanitizers. Device memory-pressure validation remains open. |
-| 2 | Threads and synchronization | **Implementation complete; expanded regression audit in progress** | Earlier synchronization fixes were tested on-device. Current CI rechecks fence retirement, concurrent Draw/wait, scene wakeups, Present completion, DisplayX bridge teardown and lock-sensitive resource release. Long-session device validation remains open. |
-| 3 | EGL and DisplayX | **Implementation largely complete; host and Android-link validation in progress** | EGL/DisplayX renderer lifecycle and synchronization are being re-audited. Mesa exercises the EGL renderer's real GL path; Android NDK CI links the production ARM64 EGL/DisplayX/JNI sources. Neither proves Mali behavior. Resize flicker/window disappearance during resize remains deferred because the attempted fix did not resolve it. |
-| 4 | Vulkan renderer and native integration | **Paused; resume after Stages 1–3 audit and debugging** | Vulkan work is deliberately on hold, not cancelled. Do not modify Vulkan, PanVK or DXVK during the current phase. Resume Stage 4 only after JNI/memory, threads/synchronization, and EGL/DisplayX have completed code review, regression checks, fixes and documentation. Previously confirmed AHardwareBuffer lifetime findings remain recorded for later follow-up. |
-| 5 | Mali-facing adaptation | **Pending** | Validate supported formats/extensions, AHardwareBuffer paths, present modes, memory behavior and driver-specific fallbacks on the stock Redmi 14C graphics stack. No OS/system-driver replacement. |
-| 6 | CPU and translation layers (Box64/FEX) | **Pending** | Audit defaults, thread scheduling, translation overhead and compatibility across workloads. Avoid per-game hacks; compare performance and stability before changing presets. |
-| 7 | Memory and additional technologies | **Pending** | Improve effective use of 8 GB RAM with measured budgets, cache limits/eviction, lifecycle cleanup and pressure behavior. Track app PSS/RSS and avoid trading stability for peak allocation. |
-| 8 | Stabilization and release validation | **In progress, final gate pending** | Maintain host CI, add device-side diagnostic scenarios, test repeated lifecycle transitions and long sessions, compare baseline vs candidate metrics, then create the planned final APK. |
+| 1 | JNI и управление памятью | **Реализация завершена, аудит продолжается** | Проверить потоки JNI, ссылки Java, владение ресурсами, освобождение памяти и поведение под нагрузкой. После этого провести проверку на устройстве. |
+| 2 | Потоки и синхронизация | **Реализация завершена, аудит продолжается** | Проверить остановку потоков, ожидание и завершение кадров, блокировки, пробуждение сцен и освобождение ресурсов. Нужна длительная проверка на устройстве. |
+| 3 | EGL и DisplayX | **Основная реализация завершена, аудит и проверки продолжаются** | Завершить аудит жизненного цикла EGL и DisplayX, проверить Android ARM64-сборку нативных компонентов, обработку поверхностей и завершение кадров. Отдельно проверить на Redmi 14C. |
+| 4 | Vulkan | **Приостановлено** | Возобновить только после полного аудита, отладки, регрессионных проверок и документирования этапов 1–3. До этого Vulkan, PanVK и DXVK не менять. |
+| 5 | Адаптация под Mali | **Ожидает начала** | Проверить форматы, расширения, AHardwareBuffer, режимы представления кадров, ограничения памяти и безопасные обходные пути на реальном устройстве. |
+| 6 | CPU и трансляторы (Box64/FEX) | **Ожидает начала** | Проверить настройки трансляции, накладные расходы, работу потоков и совместимость на разных типах нагрузок. Не вводить настройки под отдельные игры без доказанной необходимости. |
+| 7 | Память и дополнительные технологии | **Ожидает начала** | Настроить измеряемые лимиты памяти, кэширование и освобождение ресурсов. Проверить использование доступных 8 ГБ ОЗУ и поведение при нехватке памяти. |
+| 8 | Стабилизация и выпуск | **Подготовительная инфраструктура есть, итоговая проверка не начата** | Провести комплексные тесты, длительные сессии, сравнение с исходной версией и только затем подготовить финальную сборку. |
 
-## Validation layers
+---
 
-### A. Continuous host validation
+## 3. Как проверяется результат
 
-- Compile native host harnesses with warnings and sanitizers where supported.
-- Run renderer adapter, synchronization, command-cache, composition, EGL and DisplayX tests.
-- Treat Mesa/software-renderer results as logic/regression evidence only. They are not Mali performance or compatibility results.
-- Keep APK packaging out of routine native-test runs.
+Проверки разделены на три уровня. Успех на одном уровне не заменяет остальные.
 
-### B. Redmi 14C device validation
+### 3.1. Автоматические проверки на CI
 
-At a planned user-test milestone, validate the actual Android/Mali path:
+В текущий набор входят:
 
-- EGL and Vulkan renderer startup, shutdown and recovery.
-- Window create/destroy, resize, fullscreen, minimize/restore, background/foreground and rotation.
-- AHardwareBuffer import/reuse/release, fence completion and surface recreation.
-- DXVK/VKD3D workloads only as renderer consumers, not as a substitute for testing Winlator's own lifecycle.
-- Memory/PSS under idle, scene changes and sustained load; check for monotonic growth and UI starvation.
-- Repeated start/stop cycles and long sessions.
+- сборка нативного тестового окружения;
+- тесты JNI и потоков Java;
+- тесты окон, событий, ввода и жизненного цикла ресурсов;
+- проверки памяти, снимков drawable и владения ресурсами;
+- тесты синхронизации, очередей кадров и завершения Present;
+- проверки моста DisplayX и сетевого взаимодействия;
+- тесты EGL-рендерера на Mesa;
+- тесты DisplayX-рендерера;
+- компиляция и линковка производственных JNI, EGL и DisplayX-компонентов под Android ARM64.
 
-### C. Performance and stability evidence
+Проверки на Mesa подтверждают корректность части логики и помогают находить регрессии. **Они не подтверждают производительность или полную совместимость с Mali-G52.**
 
-Record baseline and candidate under the same device conditions and workload:
+CI для этих задач не должен собирать APK.
 
-- FPS plus frame-time distribution (average and high-percentile frame time).
-- CPU load, app PSS/RSS, GPU timing where available, temperature and throttling.
-- Startup/first-frame time, stalls, crashes, visual corruption and recovery behavior.
-- Do not infer GPU utilization when the platform does not expose a trustworthy counter.
+### 3.2. Проверки на Redmi 14C
 
-A host test passing is not sufficient to mark a device-dependent stage complete. A performance claim requires comparable measurements; a stability claim requires lifecycle and sustained-load evidence.
+Когда этапы 1–3 будут готовы к пользовательской проверке, необходимо проверить:
 
-## Current execution order
+- запуск и остановку контейнера;
+- создание и закрытие окон;
+- изменение размера, полноэкранный режим, сворачивание и восстановление;
+- переход приложения в фон и обратно;
+- поворот экрана и пересоздание поверхности;
+- импорт, повторное использование и освобождение AHardwareBuffer;
+- завершение кадров и работу синхронизации;
+- повторные циклы запуска и остановки;
+- длительную работу без утечек памяти, зависаний и деградации интерфейса.
 
-1. Close the current native CI run and fix any test-harness or production-code failures it exposes. A running or cancelled job is not a pass.
-2. Finish the Stage 1–2 audit and debugging: JNI attachment/detachment, reference ownership, memory/resource cleanup, thread shutdown, fence retirement and synchronization. Record each confirmed issue, fix and regression check here.
-3. Finish the Stage 3 EGL/DisplayX audit and debugging: EGL display/config/context/surface lifecycle, ANativeWindow ownership, surface recreation, frame submission/retirement, DisplayX completion callbacks and resource lifetime. Record findings and test evidence here. Keep resize flicker deferred unless new evidence identifies a safe fix.
-4. Only after Stages 1–3 are audited, debugged, regression-checked and documented, resume Stage 4 Vulkan. Until then, do not modify Vulkan, PanVK or DXVK.
-5. Then continue to Mali-facing behavior, CPU/translators, memory and final stabilization in roadmap order.
+Проверять нужно реальный Android/Mali-путь. Эмуляция и настольные тесты не могут заменить эту проверку.
 
-## Audit log
+### 3.3. Измерение производительности и стабильности
 
-### 2026-12-22 — EGL/DisplayX lifecycle review
+Исходную и изменённую версии сравнивать в одинаковых условиях и на одинаковых сценариях.
 
-- Reviewed the production EGL renderer's initialization failure cleanup, GLES program creation, CPU texture uploads, AHardwareBuffer/EGLImage import ownership, fence creation/retirement, surface detach/recreation and destructor cleanup.
-- Reviewed the production DisplayX renderer's SurfaceControl root/layer teardown, buffer detachment, completion callback ownership, bounded in-flight queue, surface recreation and delayed completion handling.
-- Reviewed NativeScreen::Worker: it serializes surface replacement with Drain(), retains submitted frame resources until retirement, and releases retired frame references outside the scene-state lock. The EGL and DisplayX adapters both have explicit surface-loss/drain coverage in their renderer tests.
-- No production EGL/DisplayX defect has been confirmed from this source review alone. No speculative renderer changes were made. Host Mesa and mocked SurfaceControl tests still need a successful current CI run; neither can certify Mali behavior.
-- Current CI run: [51056563921](https://github.com/DeadFallen/Winlator-Ludashi-redmi14c/actions/runs/51056563921). At the time of this entry, the broad JNI/memory/thread/synchronization regression step was still running. Result pending.
-- Next audit focus: JNI thread attachment and reference lifetime, drawable mutation/snapshot ownership, renderer shutdown under pending submissions, and DisplayX callback/queue behavior under teardown.
+Фиксировать:
+
+- FPS и распределение времени кадра, включая высокие процентили;
+- загрузку CPU;
+- PSS/RSS приложения;
+- доступные достоверные показатели GPU;
+- температуру и признаки троттлинга;
+- время запуска и появления первого кадра;
+- зависания, артефакты, вылеты и восстановление после ошибок.
+
+Если устройство не предоставляет достоверный показатель загрузки GPU, не подменять его догадками.
+
+Этап нельзя считать завершённым только потому, что прошли настольные тесты. Для устройства-зависимых функций нужны результаты на самом Redmi 14C.
+
+---
+
+## 4. Порядок текущей работы
+
+Сейчас выполняются только этапы 1–3.
+
+1. **Закрыть текущие проблемы CI.** Исправить ошибки тестовой инфраструктуры и повторно выполнить проверки. Запущенный, пропущенный или отменённый шаг не считается успешным.
+2. **Завершить аудит этапов 1 и 2.** Проверить подключение и отключение JNI-потоков, владение глобальными и локальными ссылками, управление памятью и ресурсами, завершение потоков, ожидание fence и синхронизацию.
+3. **Завершить аудит этапа 3.** Проверить жизненный цикл EGL display/config/context/surface, владение ANativeWindow, пересоздание поверхностей, отправку и завершение кадров, callbacks DisplayX и освобождение ресурсов.
+4. **Исправлять только подтверждённые дефекты.** Не менять рабочие участки кода ради предполагаемого ускорения. Для каждого исправления добавлять регрессионную проверку.
+5. **Обновлять журнал работ.** Записывать найденную проблему, её причину, исправление, результаты тестов и оставшиеся риски.
+6. **Только после закрытия этапов 1–3 вернуться к Vulkan.** До этого не менять Vulkan, PanVK и DXVK.
+7. Затем продолжить этапы 5–8 в указанном порядке.
+
+### Отложенная проблема: мерцание при изменении размера окна
+
+При изменении размера окна наблюдалось кратковременное мерцание или исчезновение окна. После завершения изменения размера изображение восстанавливалось. Предыдущая попытка исправления не устранила проблему.
+
+Пока дефект отложен: не вносить новые изменения без установленной причины и безопасного решения. Вернуться к нему при наличии диагностических данных.
+
+---
+
+## 5. Журнал аудита и изменений
+
+### 22.12.2026 — Проверка жизненного цикла EGL и DisplayX
+
+Проверено по исходному коду:
+
+- очистка ресурсов при ошибках инициализации EGL;
+- создание GLES-программ и загрузка текстур с CPU;
+- владение AHardwareBuffer/EGLImage;
+- создание и завершение EGL fence;
+- отсоединение и пересоздание поверхности;
+- освобождение ресурсов в деструкторе EGL-рендерера;
+- удаление корневых и дочерних SurfaceControl-слоёв;
+- отсоединение буферов и владение callbacks завершения;
+- ограничение очереди кадров и обработка задержанных callbacks;
+- работа `NativeScreen::Worker`: замена поверхности синхронизируется через `Drain()`, ресурсы отправленных кадров сохраняются до завершения, ссылки на завершённые кадры освобождаются вне блокировки состояния сцены.
+
+**Результат:** по этому просмотру исходного кода подтверждённый дефект производственного EGL/DisplayX-кода не найден. Спекулятивные изменения не вносились.
+
+**Что ещё не подтверждено:** успешное прохождение полного CI, Android ARM64-линковка и поведение на Mali. Настольные тесты Mesa и имитация SurfaceControl не доказывают корректность на устройстве.
+
+**Следующий участок аудита:** владение JNI-ссылками и подключение потоков, изменение drawable и владение снимками, остановка рендерера при незавершённых кадрах, завершение очередей и callbacks DisplayX.
+
+### 22.12.2026 — Результат CI и исправление настройки Android SDK
+
+Запуск CI: [51056947357](https://github.com/DeadFallen/Winlator-Ludashi-redmi14c/actions/runs/51056947357).
+
+- Сборка нативного тестового окружения прошла.
+- Регрессионные тесты JNI, памяти, окон, потоков и синхронизации прошли.
+- Шаг настройки Android SDK завершился ошибкой: action пытался установить устаревший пакет `tools`, которого нет в текущем репозитории SDK.
+- Поэтому установка NDK, Android ARM64-линковка, тест EGL на Mesa и тест DisplayX в этом запуске были пропущены.
+
+**Исправление:** настройка Android SDK изменена: автоматическая установка устаревшего пакета отключена, необходимые `platform-tools` и NDK устанавливаются явно через `sdkmanager`.
+
+**Статус исправления:** изменение внесено в workflow. Требуется новый запуск CI; до его успешного завершения Android ARM64/EGL/DisplayX-проверки остаются неподтверждёнными.
+
+---
+
+## 6. Условия завершения проекта
+
+Проект можно считать готовым к финальной сборке, когда:
+
+- все этапы пройдены в установленном порядке;
+- этапы 1–3 прошли аудит и регрессионные проверки;
+- Vulkan и Mali проверены на целевом устройстве;
+- CPU-трансляторы и управление памятью проверены на нескольких сценариях;
+- нет известных критических ошибок и необъяснённых утечек;
+- длительные сессии и повторные циклы запуска проходят стабильно;
+- производительность сравнивалась с исходной версией в одинаковых условиях;
+- результаты и ограничения задокументированы.
+
+**Финальная сборка не является доказательством качества сама по себе.** Она выпускается после проверок, а не вместо них.
