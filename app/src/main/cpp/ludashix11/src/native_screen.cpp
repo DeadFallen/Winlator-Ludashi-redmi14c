@@ -30,12 +30,19 @@ NativeScreen::NativeScreen(DisplayRuntime& display) : server(display) {
             Worker();
         } catch (const std::exception& e) {
             std::lock_guard lock(state);
-            try { error = e.what(); } catch (...) {}
+            try {
+                error = e.what();
+                diagnostics::Write(diagnostics::Severity::Error,
+                    "Native screen worker stopped: {}", error);
+            } catch (...) {}
             drawing = false;
             cv.notify_all();
         } catch (...) {
             std::lock_guard lock(state);
-            try { error = "Unknown exception in native screen worker"; } catch (...) {}
+            try {
+                error = "Unknown exception in native screen worker";
+                diagnostics::Write(diagnostics::Severity::Error, "{}", error);
+            } catch (...) {}
             drawing = false;
             cv.notify_all();
         }
