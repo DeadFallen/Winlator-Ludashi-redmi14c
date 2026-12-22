@@ -23,7 +23,23 @@ bool TrackFrameRequests([[maybe_unused]] bool diagnostics) {
 }
 }
 NativeScreen::NativeScreen(DisplayRuntime& display) : server(display) {
-    worker = std::thread([this] { Worker(); });
+    worker = std::thread([this] {
+        // Worker owns its renderer and retirement thread. Any exception that
+        // escapes its internal setup/cleanup must not escape std::thread.
+        try {
+            Worker();
+        } catch (const std::exception& e) {
+            std::lock_guard lock(state);
+            try { error = e.what(); } catch (...) {}
+            drawing = false;
+            cv.notify_all();
+        } catch (...) {
+            std::lock_guard lock(state);
+            try { error = "Unknown exception in native screen worker"; } catch (...) {}
+            drawing = false;
+            cv.notify_all();
+        }
+    });
 }
 NativeScreen::~NativeScreen() {
     { std::lock_guard lock(state); stop = true; cv.notify_all(); }
@@ -766,14 +782,69 @@ void NativeScreen::Worker() {
                     retire(ready);
                 } catch (const std::exception& e) {
                     std::unique_lock lock(state);
-                    if (error != e.what()) diagnostics::Write(diagnostics::Severity::Error, "Native GPU fence wait failed: {}", e.what());
-                    error = e.what();
+                    try {
+                        if (error != e.what()) {
+                            error = e.what();
+                            diagnostics::Write(diagnostics::Severity::Error, "Native GPU fence wait failed: {}", error);
+                        }
+                    } catch (...) {
+                        // Preserve the retirement loop even if reporting the
+                        // original driver error itself runs out of memory.
+                    }
                     // Avoid an error spin if the driver cannot wait for a fence.
+                    retirementCv.wait_for(lock, std::chrono::milliseconds(10));
+                } catch (...) {
+                    std::unique_lock lock(state);
+                    try { error = "Unknown exception while waiting for native GPU fence"; } catch (...) {}
                     retirementCv.wait_for(lock, std::chrono::milliseconds(10));
                 }
             }
         }
     });
+    // This guard is installed immediately after the retirement thread starts.
+    // It also runs during stack unwinding, so no joinable thread is destroyed
+    // and GPU-owned frame references outlive the final backend drain.
+    auto shutdown = [&]() noexcept {
+        {
+            std::lock_guard lock(state);
+            retirementStop = true;
+        }
+        retirementCv.notify_one();
+        if (retirement.joinable()) {
+            try { retirement.join(); }
+            catch (...) {
+                // A valid, non-self join should not fail. Keep the process alive
+                // if the runtime nevertheless reports a thread error.
+            }
+        }
+        if (renderer) {
+            try {
+                renderer->PrepareSurfaceChange();
+                std::lock_guard completionLock(completionMutex);
+                retire(renderer->Drain());
+            } catch (const std::exception& e) {
+                try { diagnostics::Write(diagnostics::Severity::Error, "Native GPU shutdown drain failed: {}", e.what()); }
+                catch (...) {}
+            } catch (...) {
+                try { diagnostics::Write(diagnostics::Severity::Error, "Native GPU shutdown drain failed with unknown exception"); }
+                catch (...) {}
+            }
+            // Destroy the backend before inFlight releases any remaining frame
+            // references. Backend teardown is the final barrier after Drain.
+            renderer.reset();
+        }
+        {
+            std::lock_guard lock(state);
+            gpuPending = 0;
+            drawing = false;
+            cv.notify_all();
+        }
+    };
+    struct ShutdownGuard {
+        decltype(shutdown)& action;
+        ~ShutdownGuard() noexcept { action(); }
+    } shutdownGuard{shutdown};
+
     // Reuse the temporary vectors. Never release stale drawable/AHB references
     // while holding state: resource destruction must not block X11 requests.
     NativeFrame refreshed;
@@ -907,8 +978,13 @@ void NativeScreen::Worker() {
             if (hasSurface) submitted = renderer->Draw(frame, drawLatch);
         } catch (const std::exception& e) {
             std::lock_guard lock(state);
-            error = e.what();
-            diagnostics::Write(diagnostics::Severity::Error, "Native presentation failed: {}", error);
+            try {
+                error = e.what();
+                diagnostics::Write(diagnostics::Severity::Error, "Native presentation failed: {}", error);
+            } catch (...) {}
+        } catch (...) {
+            std::lock_guard lock(state);
+            try { error = "Unknown exception during native presentation"; } catch (...) {}
         }
         if (nextSurface) ANativeWindow_release(nextSurface);
         if (trace) {
@@ -997,20 +1073,8 @@ void NativeScreen::Worker() {
             }
         }
     }
-    { std::lock_guard lock(state); retirementStop = true; }
-    retirementCv.notify_one();
-    retirement.join();
-    // The in-flight frames own AHB references; drain the GPU before destruction.
-    if (renderer) {
-        try { renderer->PrepareSurfaceChange(); retire(renderer->Drain()); }
-        catch (const std::exception& e) { diagnostics::Write(diagnostics::Severity::Error, "Native GPU shutdown drain failed: {}", e.what()); }
-    }
-    renderer.reset();
-    {
-        std::lock_guard lock(state);
-        gpuPending = 0;
-        cv.notify_all();
-    }
+    // shutdownGuard joins retirement, drains the backend and only then lets
+    // the in-flight frame references leave scope.
 }
 }
 
