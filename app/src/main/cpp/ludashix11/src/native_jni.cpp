@@ -158,9 +158,12 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeSurface)(JNIEnv* env, jclass, j
     } catch (const std::exception& e) { fail(env, e.what()); }
     catch (...) { fail(env, "Unknown native exception while updating native surface"); }
 }
-extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeFrameTimeline)(JNIEnv*, jclass, jlong handle, jlong id) {
-    auto server = session(handle);
-    if (server) server->GetScreen().SetFrameTimeline(id);
+extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeFrameTimeline)(JNIEnv* env, jclass, jlong handle, jlong id) {
+    try {
+        auto server = session(handle);
+        if (server) server->GetScreen().SetFrameTimeline(id);
+    } catch (const std::exception& e) { fail(env, e.what()); }
+    catch (...) { fail(env, "Unknown native exception while updating frame timeline"); }
 }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeInput)(JNIEnv* env, jclass, jlong handle, jint kind, jint a, jint b) {
     auto server = session(handle); if (!server) return;
@@ -175,14 +178,20 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeInput)(JNIEnv* env, jclass, jlo
     } catch (const std::exception& e) { fail(env, e.what()); }
     catch (...) { fail(env, "Unknown native exception while processing input"); }
 }
-extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeOptions)(JNIEnv*, jclass, jlong handle, jboolean fullscreen,
+extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeOptions)(JNIEnv* env, jclass, jlong handle, jboolean fullscreen,
                                                           jboolean cursor, jint fps, jfloat refresh) {
-    auto server = session(handle); if (!server) return;
-    server->GetScreen().SetOptions(fullscreen, cursor, fps, refresh);
+    try {
+        auto server = session(handle); if (!server) return;
+        server->GetScreen().SetOptions(fullscreen, cursor, fps, refresh);
+    } catch (const std::exception& e) { fail(env, e.what()); }
+    catch (...) { fail(env, "Unknown native exception while updating display options"); }
 }
-extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeMagnifierZoom)(JNIEnv*, jclass, jlong handle, jfloat zoom) {
-    auto server = session(handle); if (!server) return;
-    server->GetScreen().SetMagnifierZoom(zoom);
+extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeMagnifierZoom)(JNIEnv* env, jclass, jlong handle, jfloat zoom) {
+    try {
+        auto server = session(handle); if (!server) return;
+        server->GetScreen().SetMagnifierZoom(zoom);
+    } catch (const std::exception& e) { fail(env, e.what()); }
+    catch (...) { fail(env, "Unknown native exception while updating magnifier zoom"); }
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_NAME(nativeError)(JNIEnv* env, jclass, jlong handle) {
     try {
@@ -222,11 +231,14 @@ extern "C" JNIEXPORT jlongArray JNICALL JNI_NAME(nativeVisualState)(JNIEnv* env,
     } catch (const std::exception& e) { fail(env, e.what()); return nullptr; }
     catch (...) { fail(env, "Unknown native exception while reading visual state"); return nullptr; }
 }
-extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeDiagnostics)(JNIEnv*, jclass, jlong handle, jboolean enabled, jboolean commandCacheEnabled) {
-    auto server = session(handle); if (!server) return;
-    auto& screen = server->GetScreen();
-    screen.SetCommandCacheEnabled(commandCacheEnabled);
-    screen.SetDiagnostics(enabled);
+extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeDiagnostics)(JNIEnv* env, jclass, jlong handle, jboolean enabled, jboolean commandCacheEnabled) {
+    try {
+        auto server = session(handle); if (!server) return;
+        auto& screen = server->GetScreen();
+        screen.SetCommandCacheEnabled(commandCacheEnabled);
+        screen.SetDiagnostics(enabled);
+    } catch (const std::exception& e) { fail(env, e.what()); }
+    catch (...) { fail(env, "Unknown native exception while updating diagnostics"); }
 }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeUnviewableWMClasses)(JNIEnv* env, jclass, jlong handle, jobjectArray values) {
     auto server = session(handle); if (!server) return;
@@ -275,9 +287,12 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeRefreshRates)(JNIEnv* env, jcla
     }
 }
 
-extern "C" JNIEXPORT jboolean JNICALL JNI_NAME(nativeHasContent)(JNIEnv*, jclass, jlong handle) {
-    auto server = session(handle); if (!server) return false;
-    return server->GetScreen().presentedCount.load() != 0;
+extern "C" JNIEXPORT jboolean JNICALL JNI_NAME(nativeHasContent)(JNIEnv* env, jclass, jlong handle) {
+    try {
+        auto server = session(handle); if (!server) return JNI_FALSE;
+        return server->GetScreen().presentedCount.load() != 0 ? JNI_TRUE : JNI_FALSE;
+    } catch (const std::exception& e) { fail(env, e.what()); return JNI_FALSE; }
+    catch (...) { fail(env, "Unknown native exception while checking presented content"); return JNI_FALSE; }
 }
 
 namespace {
@@ -316,14 +331,20 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_NAME(nativeHasWindow)(JNIEnv* env, jcl
     catch (...) { fail(env, "Unknown native exception while checking window handle"); return JNI_FALSE; }
 }
 
-extern "C" JNIEXPORT jboolean JNICALL JNI_NAME(nativeStartupContent)(JNIEnv*, jclass, jlong handle) {
-    auto server = session(handle); if (!server) return JNI_FALSE;
-    return server->GetScreen().HasStartupContent() ? JNI_TRUE : JNI_FALSE;
+extern "C" JNIEXPORT jboolean JNICALL JNI_NAME(nativeStartupContent)(JNIEnv* env, jclass, jlong handle) {
+    try {
+        auto server = session(handle); if (!server) return JNI_FALSE;
+        return server->GetScreen().HasStartupContent() ? JNI_TRUE : JNI_FALSE;
+    } catch (const std::exception& e) { fail(env, e.what()); return JNI_FALSE; }
+    catch (...) { fail(env, "Unknown native exception while checking startup content"); return JNI_FALSE; }
 }
-extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeHudEnabled)(JNIEnv*, jclass, jlong handle, jboolean enabled) {
-    auto server = session(handle); if (!server) return;
-    auto lock = server->Lock();
-    server->GetScreen().SetHudEnabled(enabled);
+extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeHudEnabled)(JNIEnv* env, jclass, jlong handle, jboolean enabled) {
+    try {
+        auto server = session(handle); if (!server) return;
+        auto lock = server->Lock();
+        server->GetScreen().SetHudEnabled(enabled);
+    } catch (const std::exception& e) { fail(env, e.what()); }
+    catch (...) { fail(env, "Unknown native exception while updating HUD state"); }
 }
 extern "C" JNIEXPORT jobjectArray JNICALL JNI_NAME(nativeHudSnapshot)(JNIEnv* env, jclass, jlong handle) {
     auto server = session(handle); if (!server) return nullptr;
