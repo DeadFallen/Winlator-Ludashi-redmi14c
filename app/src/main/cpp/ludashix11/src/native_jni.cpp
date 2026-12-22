@@ -207,33 +207,49 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeDiagnostics)(JNIEnv*, jclass, j
 }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeUnviewableWMClasses)(JNIEnv* env, jclass, jlong handle, jobjectArray values) {
     auto server = session(handle); if (!server) return;
-    std::vector<std::string> classes;
-    const jsize count = values ? env->GetArrayLength(values) : 0;
-    for (jsize i = 0; i < count; ++i) {
-        auto value = static_cast<jstring>(env->GetObjectArrayElement(values, i));
+    try {
+        struct LocalRef {
+            JNIEnv* env;
+            jobject value;
+            ~LocalRef() { if (value) env->DeleteLocalRef(value); }
+        };
+        std::vector<std::string> classes;
+        const jsize count = values ? env->GetArrayLength(values) : 0;
         if (env->ExceptionCheck()) return;
-        if (!value) continue;
-        {
-            JavaString text(env, value);
+        for (jsize i = 0; i < count; ++i) {
+            LocalRef value{env, env->GetObjectArrayElement(values, i)};
+            if (env->ExceptionCheck()) return;
+            if (!value.value) continue;
+            JavaString text(env, static_cast<jstring>(value.value));
+            if (env->ExceptionCheck()) return;
             if (text.text) classes.emplace_back(text.text);
         }
-        env->DeleteLocalRef(value);
-        if (env->ExceptionCheck()) return;
+        auto lock = server->Lock();
+        server->GetScreen().SetUnviewableWMClasses(std::move(classes));
+    } catch (const std::exception& e) {
+        fail(env, e.what());
+    } catch (...) {
+        fail(env, "Unknown native exception while updating filtered window classes");
     }
-    auto lock = server->Lock();
-    server->GetScreen().SetUnviewableWMClasses(std::move(classes));
 }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeRefreshRates)(JNIEnv* env, jclass, jlong handle, jintArray values) {
     auto server = session(handle); if (!server || !values) return;
-    const jsize count = env->GetArrayLength(values);
-    if (count < 1 || count > 1024) return;
-    std::vector<jint> input(count);
-    env->GetIntArrayRegion(values, 0, count, input.data());
-    if (env->ExceptionCheck()) return;
-    std::vector<std::uint16_t> rates;
-    for (jint hz : input) if (hz > 0 && hz <= 1000) rates.push_back(hz);
-    auto lock = server->Lock();
-    server->GetScreen().SetRandrRates(std::move(rates));
+    try {
+        const jsize count = env->GetArrayLength(values);
+        if (env->ExceptionCheck() || count < 1 || count > 1024) return;
+        std::vector<jint> input(count);
+        env->GetIntArrayRegion(values, 0, count, input.data());
+        if (env->ExceptionCheck()) return;
+        std::vector<std::uint16_t> rates;
+        rates.reserve(input.size());
+        for (jint hz : input) if (hz > 0 && hz <= 1000) rates.push_back(hz);
+        auto lock = server->Lock();
+        server->GetScreen().SetRandrRates(std::move(rates));
+    } catch (const std::exception& e) {
+        fail(env, e.what());
+    } catch (...) {
+        fail(env, "Unknown native exception while updating refresh rates");
+    }
 }
 
 extern "C" JNIEXPORT jboolean JNICALL JNI_NAME(nativeHasContent)(JNIEnv*, jclass, jlong handle) {
