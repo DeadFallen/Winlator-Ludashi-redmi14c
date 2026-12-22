@@ -19,6 +19,11 @@ def method(signature):
 destructor = method("VulkanRendererContext::~VulkanRendererContext(")
 cleanup = method("void VulkanRendererContext::cleanupAllAHBCache(")
 selection = method("void VulkanRendererContext::pickPhysicalDevice(")
+update_ahb = method("void VulkanRendererContext::updateWindowContentAHB(")
+remove_window = method("void VulkanRendererContext::removeWindow(")
+assert "windowAhbs[id]" in update_ahb and "std::find(ownedAhbs.begin(), ownedAhbs.end(), ahb)" in update_ahb
+assert "std::any_of(texMap.begin(), texMap.end()" in remove_window
+assert remove_window.index("stillReferenced") < remove_window.index("deleteQueue.push_back") < remove_window.index("ahbImportCache.erase")
 assert "VK_QUEUE_GRAPHICS_BIT" in selection
 assert "vk_.GetPhysicalDeviceSurfaceSupportKHR" in selection
 assert 'No Vulkan queue family supports graphics and surface presentation' in selection
@@ -35,4 +40,4 @@ for operation in (
 ):
     assert operation in cleanup, f"AHB cache cleanup is missing {operation}"
 assert destructor.count("cleanupAllAHBCache()") == 1
-print("PASS: Vulkan teardown releases cached AHardwareBuffer imports in safe order; device selection rejects non-presentable queues")
+print("PASS: Vulkan teardown releases cached/shared AHardwareBuffer imports in safe order; device selection rejects non-presentable queues")
