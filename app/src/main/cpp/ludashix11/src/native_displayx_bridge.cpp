@@ -11,6 +11,14 @@
 
 namespace ludashi::x11 {
 namespace {
+struct ScopedFd {
+    int value{-1};
+    explicit ScopedFd(int fd) : value(fd) {}
+    ~ScopedFd() { if (value >= 0) close(value); }
+    ScopedFd(const ScopedFd&) = delete;
+    ScopedFd& operator=(const ScopedFd&) = delete;
+    int release() { return std::exchange(value, -1); }
+};
 struct Peer {
     int fd;
     std::atomic<bool> connected{true};
@@ -114,7 +122,13 @@ struct NativeDisplayXBridge::Impl {
             }
             timeval timeout{2, 0};
             setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-            auto peer = std::make_shared<Peer>(fd);
+            std::shared_ptr<Peer> peer;
+            try {
+                peer = std::make_shared<Peer>(fd);
+            } catch (...) {
+                close(fd);
+                throw;
+            }
             std::lock_guard lock(clientsMutex);
             // Reap disconnected workers; descriptor reuse cannot target a previous peer.
             for (auto i = clients.begin(); i != clients.end();) {
@@ -219,16 +233,14 @@ struct NativeDisplayXBridge::Impl {
                     const u8 id = packet.get<u8>(4);
                     const u32 index = packet.get<u32>(5);
                     const u64 present = packet.get<u64>(9);
-                    int fence = packet.takeFence();
+                    ScopedFd fence(packet.takeFence());
                     auto found = chains.find(id);
-                    if (found == chains.end() || index >= found->second.images.size()) {
-                        if (fence >= 0) close(fence);
+                    if (found == chains.end() || index >= found->second.images.size())
                         break;
-                    }
                     auto &chain = found->second;
                     auto frame = std::make_shared<NativeExternalFrame>();
                     frame->drawable = chain.images[index];
-                    frame->fence = fence;
+                    frame->fence = fence.release();
                     frame->presentMode = chain.mode;
                     frame->colorSpace = chain.colorSpace;
                     frame->hasHdr = chain.hasHdr;
