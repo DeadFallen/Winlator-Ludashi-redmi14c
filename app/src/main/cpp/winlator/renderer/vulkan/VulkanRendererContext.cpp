@@ -345,19 +345,32 @@ void VulkanRendererContext::createSurface() {
 }
 
 void VulkanRendererContext::pickPhysicalDevice() {
-    uint32_t n=0; vk_.EnumeratePhysicalDevices(instance,&n,nullptr);
-    std::vector<VkPhysicalDevice> devs(n); vk_.EnumeratePhysicalDevices(instance,&n,devs.data());
+    uint32_t n = 0;
+    VkResult result = vk_.EnumeratePhysicalDevices(instance, &n, nullptr);
+    if (result != VK_SUCCESS || n == 0)
+        throw std::runtime_error("No Vulkan physical devices available");
+
+    std::vector<VkPhysicalDevice> devs(n);
+    result = vk_.EnumeratePhysicalDevices(instance, &n, devs.data());
+    if (result != VK_SUCCESS || n == 0)
+        throw std::runtime_error("Cannot enumerate Vulkan physical devices");
+
     physicalDevice = VK_NULL_HANDLE;
     graphicsQueueFamilyIndex = 0;
+    graphicsQueueSupportsCompute = false;
     for (auto d : devs) {
         uint32_t qCount = 0;
         vk_.GetPhysicalDeviceQueueFamilyProperties(d, &qCount, nullptr);
+        if (qCount == 0) continue;
+
         std::vector<VkQueueFamilyProperties> qProps(qCount);
         vk_.GetPhysicalDeviceQueueFamilyProperties(d, &qCount, qProps.data());
         for (uint32_t i = 0; i < qCount; i++) {
+            if ((qProps[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0) continue;
             VkBool32 present = VK_FALSE;
-            vk_.GetPhysicalDeviceSurfaceSupportKHR(d, i, surface, &present);
-            if ((qProps[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && present) {
+            if (vk_.GetPhysicalDeviceSurfaceSupportKHR(d, i, surface, &present) != VK_SUCCESS)
+                continue;
+            if (present) {
                 physicalDevice = d;
                 graphicsQueueFamilyIndex = i;
                 graphicsQueueSupportsCompute = (qProps[i].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
@@ -365,7 +378,11 @@ void VulkanRendererContext::pickPhysicalDevice() {
             }
         }
     }
-    if (n > 0) physicalDevice = devs[0];
+
+    // Never fall back to devs[0]: queue family zero is not guaranteed to
+    // support graphics or presentation. Creating a logical device from that
+    // guess turns a clear capability mismatch into a later, opaque failure.
+    throw std::runtime_error("No Vulkan queue family supports graphics and surface presentation");
 }
 
 void VulkanRendererContext::createLogicalDevice() {
