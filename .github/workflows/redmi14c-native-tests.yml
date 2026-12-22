@@ -97,9 +97,9 @@ jobs:
         run: sdkmanager "ndk;27.2.12479018"
 
       - name: Link production Android ARM64 EGL, DisplayX and JNI backends
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-        run: python3 app/src/main/cpp/ludashix11/tests/test_android_backends.py
+        run: |
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          python3 app/src/main/cpp/ludashix11/tests/test_android_backends.py
 
       - name: Test Vulkan command cache and GPU timing
         run: |
