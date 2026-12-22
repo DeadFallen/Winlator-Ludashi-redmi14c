@@ -20,7 +20,8 @@ def run(binary):
                        LUDASHI_HOST_FENCE_DELAY_MS="600",
                        LUDASHI_HOST_TRACE_SCENE="1",
                        LUDASHI_HOST_TRACE_SHUTDOWN="1",
-                       LUDASHI_HOST_THROW_READY_AFTER_SUBMIT="1")
+                       LUDASHI_HOST_THROW_READY_AFTER_SUBMIT="1",
+                       LUDASHI_HOST_THROW_PREPARE_AFTER_SUBMIT="1")
             process = subprocess.Popen([binary, str(child.fileno())],
                 pass_fds=[child.fileno()], stdout=subprocess.PIPE, stderr=log,
                 text=True, env=env)
@@ -66,6 +67,7 @@ def run(binary):
                 elapsed = time.monotonic() - failure_time
                 assert elapsed >= .35, f"shutdown did not wait for the 600 ms GPU fence: {elapsed:.3f}s"
                 assert "Simulated ReadyToDraw failure after GPU submission" in output, output
+                assert "Native GPU shutdown surface preparation failed: Simulated surface preparation failure with GPU frame pending" in output, output
                 assert process.poll() is None, "Worker exception terminated the host server"
                 # The protocol server is independent of the compositor Worker.
                 client.barrier()
