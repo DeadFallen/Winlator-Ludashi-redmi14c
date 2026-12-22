@@ -3,6 +3,20 @@
 
 namespace ludashi::x11 {
 static std::atomic<u64> next_drawable{1};
+
+NativeDrawable::Mapping::Mapping(NativeDrawable& drawable, u64 usage) : owner(drawable) {
+    if (owner.buffer) {
+        if (AHardwareBuffer_lock(owner.buffer, usage, -1, nullptr, &data) != 0)
+            throw BadAccessError();
+        locked = true;
+    } else {
+        data = owner.pixels->data();
+    }
+}
+NativeDrawable::Mapping::~Mapping() {
+    if (locked) AHardwareBuffer_unlock(owner.buffer, nullptr);
+}
+
 NativeDrawable::NativeDrawable(u16 w, u16 h, u8 d, AHardwareBuffer* ahb)
     : width(w), height(h), depth(d), stride(u32(w) * 4), id(next_drawable.fetch_add(1, std::memory_order_relaxed)) {
     if (!w || !h || w > 16384 || h > 16384 || u64(w) * h > 64 * 1024 * 1024)
@@ -20,28 +34,17 @@ NativeDrawable::NativeDrawable(u16 w, u16 h, u8 d, AHardwareBuffer* ahb)
     } else pixels = std::make_shared<std::vector<u8>>(size_t(stride) * h);
 }
 NativeDrawable::~NativeDrawable() {
-    if (!buffer) return;
-    if (locked) AHardwareBuffer_unlock(buffer, nullptr);
-    AHardwareBuffer_release(buffer);
+    if (buffer) AHardwareBuffer_release(buffer);
 }
 void NativeDrawable::Writable() {
-    if (buffer) { Map(); ++revision; return; }
-    if (pixels.use_count() != 1) pixels = std::make_shared<std::vector<u8>>(*pixels);
+    if (!buffer && pixels.use_count() != 1) pixels = std::make_shared<std::vector<u8>>(*pixels);
     ++revision;
-}
-void* NativeDrawable::Map() {
-    if (buffer && !locked) {
-        if (AHardwareBuffer_lock(buffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
-                AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr, &mapped) != 0)
-            throw BadAccessError();
-        locked = true;
-    }
-    return buffer ? mapped : pixels->data();
 }
 void NativeDrawable::ReadPixels(u8* dst, s16 x, s16 y, u16 w, u16 h, u16 dst_stride) {
     if (x < 0 || y < 0 || u32(x) + w > width || u32(y) + h > height || dst_stride < w)
         throw BadMatchError();
-    const auto* src = static_cast<const u8*>(Map());
+    Mapping mapping(*this, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN);
+    const auto* src = static_cast<const u8*>(mapping.Data());
     for (u32 row = 0; row < h; ++row)
         memcpy(dst + size_t(row) * dst_stride * 4, src + size_t(y + row) * stride + x * 4, size_t(w) * 4);
 }
@@ -51,11 +54,23 @@ void NativeDrawable::WritePixels(const u8* src, s16 sx, s16 sy, s16 dx, s16 dy,
     int left = std::max(0, int(dx)), top = std::max(0, int(dy));
     int right = std::min(int(width), int(dx) + w), bottom = std::min(int(height), int(dy) + h);
     if (right <= left || bottom <= top) return;
-    // CopyArea can read from the same drawable. Preserve source on overlaps.
+
+    // Preserve overlapping self-copies before releasing a read mapping or forking CPU storage.
     std::vector<u8> copy;
-    auto* old = static_cast<u8*>(Map());
-    if (src == old) { copy.assign(src, src + size_t(stride) * height); src = copy.data(); }
-    Writable(); auto* dst = static_cast<u8*>(Map());
+    if (buffer) {
+        Mapping source(*this, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN);
+        if (src == source.Data()) {
+            copy.assign(src, src + size_t(stride) * height);
+            src = copy.data();
+        }
+    } else if (src == pixels->data()) {
+        copy.assign(src, src + size_t(stride) * height);
+        src = copy.data();
+    }
+
+    Writable();
+    Mapping mapping(*this, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN);
+    auto* dst = static_cast<u8*>(mapping.Data());
     for (int y = top; y < bottom; ++y)
         memcpy(dst + size_t(y) * stride + left * 4,
                src + (size_t(sy + y - dy) * src_stride + sx + left - dx) * 4,
@@ -67,8 +82,8 @@ void NativeDrawable::CopyAreaFrom(NativeDrawable& source, s16 sx, s16 sy, s16 dx
         throw BadMatchError();
     if (!w || !h) throw BadMatchError(); // Preserve the previous zero-size request result.
     if (buffer || source.buffer) {
-        // Preserve the existing AHB mapping/synchronization path. The fast path
-        // is strictly for CPU storage; no new mapping or GPU wait is introduced.
+        // Keep AHB CPU access scoped to each copy operation so GPU/composer users
+        // can reacquire the buffer immediately after the CPU mapping is released.
         std::vector<u8> copy(size_t(w) * h * 4);
         source.ReadPixels(copy.data(), sx, sy, w, h, w);
         WritePixels(copy.data(), 0, 0, dx, dy, w, h, w);
@@ -94,22 +109,20 @@ void NativeDrawable::FillRect(s32 x, s32 y, u32 w, u32 h, u32 color) {
     const auto bottom = std::min<int64_t>(height, int64_t{y} + h);
     // Clip wide intermediate coordinates before COW, mapping or revision changes.
     if (left >= right || top >= bottom) return;
-    u8* destination = nullptr;
-    FillClipped(left, top, right, bottom, color, destination);
+    Writable();
+    Mapping mapping(*this, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN);
+    FillClipped(left, top, right, bottom, color, static_cast<u8*>(mapping.Data()));
 }
-
-void NativeDrawable::FillClipped(s32 left, s32 top, s32 right, s32 bottom, u32 color, u8*& destination) {
-    if (!destination) {
-        Writable();
-        destination = static_cast<u8*>(Map());
-    }
+void NativeDrawable::FillClipped(s32 left, s32 top, s32 right, s32 bottom, u32 color, u8* destination) {
     for (auto row = top; row < bottom; ++row) {
         auto* line = reinterpret_cast<u32*>(destination + size_t(row) * stride);
         std::fill(line + left, line + right, color);
     }
 }
 void NativeDrawable::WriteBinaryPixels(const u8* src, u16 w, u16 h, u32 fg, u32 bg) {
-    Writable(); auto* dst = static_cast<u8*>(Map());
+    Writable();
+    Mapping mapping(*this, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN);
+    auto* dst = static_cast<u8*>(mapping.Data());
     // X11 bitmaps use a 32-bit scanline pad.
     size_t row_bytes = ((size_t(w) + 31) / 32) * 4;
     for (u32 y = 0; y < std::min(h, height); ++y)
@@ -117,7 +130,15 @@ void NativeDrawable::WriteBinaryPixels(const u8* src, u16 w, u16 h, u32 fg, u32 
             reinterpret_cast<u32*>(dst + size_t(y) * stride)[x] =
                 (src[y * row_bytes + x / 8] & (1u << (x % 8))) ? fg : bg;
 }
-void NativeDrawable::Line(xPoint a, xPoint b, u32 color, u32 line_width, u8*& destination) {
+bool NativeDrawable::LineVisible(xPoint a, xPoint b, u32 line_width) const {
+    const int radius = std::clamp<int>(line_width, 1, 64) / 2;
+    const int left = std::max(0, std::min(a.x, b.x) - radius);
+    const int top = std::max(0, std::min(a.y, b.y) - radius);
+    const int right = std::min(int(width), std::max(a.x, b.x) + radius + 1);
+    const int bottom = std::min(int(height), std::max(a.y, b.y) + radius + 1);
+    return left < right && top < bottom;
+}
+void NativeDrawable::Line(xPoint a, xPoint b, u32 color, u32 line_width, u8* destination) {
     const int radius = std::clamp<int>(line_width, 1, 64) / 2;
     const int left = std::max(0, std::min(a.x, b.x) - radius);
     const int top = std::max(0, std::min(a.y, b.y) - radius);
@@ -143,12 +164,23 @@ void NativeDrawable::Line(xPoint a, xPoint b, u32 color, u32 line_width, u8*& de
     }
 }
 void NativeDrawable::DrawLines(const xPoint* p, u32 n, u32 color, u32 width) {
-    u8* destination = nullptr;
+    if (n < 2) return;
+    bool visible = false;
+    for (u32 i = 1; i < n && !visible; ++i) visible = LineVisible(p[i - 1], p[i], width);
+    if (!visible) return;
+    Writable();
+    Mapping mapping(*this, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN);
+    auto* destination = static_cast<u8*>(mapping.Data());
     for (u32 i = 1; i < n; ++i) Line(p[i - 1], p[i], color, width, destination);
 }
 void NativeDrawable::DrawPolySegments(const xSegment* p, u32 n, u32 color, u32 width) {
-    u8* destination = nullptr;
+    bool visible = false;
+    for (u32 i = 0; i < n && !visible; ++i)
+        visible = LineVisible({p[i].x1, p[i].y1}, {p[i].x2, p[i].y2}, width);
+    if (!visible) return;
+    Writable();
+    Mapping mapping(*this, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN);
+    auto* destination = static_cast<u8*>(mapping.Data());
     for (u32 i = 0; i < n; ++i) Line({p[i].x1, p[i].y1}, {p[i].x2, p[i].y2}, color, width, destination);
 }
 }
-
