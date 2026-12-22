@@ -440,3 +440,15 @@ Fault injection активируется только переменными о�
 Проверка: требуется полный native CI, включая реальный Mesa/GLES harness и Android ARM64 link. Mesa подтверждает программный EGL путь, но не поведение Mali-G52 на Redmi 14C.
 
 Изменение не меняет шейдеры, формат буферов, swap interval, синхронизацию EGL fence или политику кадровой очереди NativeScreen. Vulkan/PanVK/DXVK/VKD3D не менялись. APK не собирался.
+
+
+### 22.12.2026 — DisplayX: не отправлять буфер без acquire fence при ошибке dup
+
+Повторная проверка пути передачи внешнего AHardwareBuffer в SurfaceControl выявила ошибку синхронизации: dup(external->fence) мог вернуть -1 (например, при исчерпании дескрипторов), но renderer всё равно вызывал ASurfaceTransaction_setBuffer. В результате producer acquire fence терялся, и SurfaceFlinger мог получить буфер до завершения записи producer.
+
+Исправление:
+- Результат dup теперь проверяется до setBuffer.
+- При ошибке выбрасывается std::system_error; транзакция остаётся неподтверждённой, её guard сбрасывает кеш состояния слоёв, а FailedFrame вызывает Abandon/completion. Буфер не публикуется без fence.
+- Добавлена регрессия с заведомо недействительным FD: Draw обязан завершиться ошибкой, completion должен произойти ровно один раз, а число принятых fence в SurfaceControl mock не должно увеличиться.
+
+Проверка: изменение должно пройти полный host regression suite, DisplayX production adapter test и Android ARM64 link. Host API-модель подтверждает отказ от небезопасной отправки, но не заменяет тест на SurfaceFlinger реального устройства. Vulkan/PanVK/DXVK/VKD3D не затрагивались; APK не собирался.

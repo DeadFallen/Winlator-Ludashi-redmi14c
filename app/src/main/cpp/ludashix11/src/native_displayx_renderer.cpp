@@ -253,7 +253,13 @@ class DisplayXNativeRenderer final : public NativeRenderer {
             layer.revision = revision;
         }
         if (changed || !layer.attached || (external && layer.presentation.lock() != external)) {
-            int fence = external && external->fence >= 0 ? dup(external->fence) : -1;
+            int fence = -1;
+            if (external && external->fence >= 0) {
+                fence = dup(external->fence);
+                if (fence < 0)
+                    throw std::system_error(errno, std::generic_category(),
+                                            "Cannot duplicate DisplayX acquire fence");
+            }
             api->buffer(transaction, layer.control, drawable->HardwareBuffer()
                             ? drawable->HardwareBuffer() : layer.image->value, fence);
             layer.presentation = external;

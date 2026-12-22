@@ -3,6 +3,8 @@
 #include <cassert>
 #include <future>
 #include <iostream>
+#include <limits>
+#include <system_error>
 #include <stdexcept>
 extern "C" void TestFinish();
 extern "C" int TestProperties();
@@ -167,6 +169,18 @@ int main() {
         auto retired = std::async(std::launch::async, [&] { return renderer->WaitCompleted(3); });
         TestFinish();
         assert(retired.get() == 3 && acknowledged == 1 && renderer->ReadyToDraw());
+        // A failed acquire-fence duplication must abort the transaction instead
+        // of silently submitting the external buffer without producer ordering.
+        auto invalidFence = std::make_shared<NativeExternalFrame>();
+        invalidFence->drawable = direct;
+        invalidFence->fence = std::numeric_limits<int>::max();
+        int invalidFenceCompletions{};
+        invalidFence->completion = [&] { ++invalidFenceCompletions; };
+        frame.entries[0].external = invalidFence;
+        bool fenceDuplicationFailed = false;
+        try { renderer->Draw(frame); } catch (const std::system_error&) { fenceDuplicationFailed = true; }
+        assert(fenceDuplicationFailed && invalidFenceCompletions == 1 && TestFences() == 1);
+        frame.entries[0].external = external;
         assert(renderer->Draw(frame));
         // Surface loss has to clear buffers before Drain can receive completion.
         renderer->PrepareSurfaceChange();
