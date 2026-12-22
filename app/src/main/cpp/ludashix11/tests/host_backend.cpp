@@ -16,6 +16,7 @@
 #include <iostream>
 #include <sstream>
 #include <poll.h>
+#include <atomic>
 
 namespace ludashi::x11 {
 class HostRenderer final : public NativeRenderer {
@@ -26,12 +27,26 @@ public:
         if (const char* value = std::getenv("LUDASHI_HOST_BLOCK_DRAW_MS")) blockDelay = std::atoi(value);
         if (const char* value = std::getenv("LUDASHI_HOST_BLOCK_ACQUIRE_MS")) acquireDelay = std::atoi(value);
         traceScene = std::getenv("LUDASHI_HOST_TRACE_SCENE") != nullptr;
+        traceShutdown = std::getenv("LUDASHI_HOST_TRACE_SHUTDOWN") != nullptr;
+        throwReadyAfterSubmit = std::getenv("LUDASHI_HOST_THROW_READY_AFTER_SUBMIT") != nullptr;
         if (const char* value = std::getenv("LUDASHI_HOST_FAIL_DRAW_SERIAL")) failSerial = std::strtoul(value, nullptr, 10);
     }
-    ~HostRenderer() override { if (surface) ANativeWindow_release(surface); }
+    ~HostRenderer() override {
+        if (traceShutdown) {
+            std::lock_guard lock(pendingMutex);
+            std::cerr << "HostRenderer destroyed drained=" << drained
+                      << " pending=" << pending.size() << '\\n';
+        }
+        if (surface) ANativeWindow_release(surface);
+    }
     void Surface(ANativeWindow* w) override { if (surface) ANativeWindow_release(surface); surface = w; }
     void Options(bool, bool, int, float, float) override {}
-    bool ReadyToDraw() const override { std::lock_guard lock(pendingMutex); return pending.size() < pendingLimit; }
+    bool ReadyToDraw() const override {
+        std::lock_guard lock(pendingMutex);
+        if (throwReadyAfterSubmit && !pending.empty() && !readyExceptionInjected.exchange(true))
+            throw std::runtime_error("Simulated ReadyToDraw failure after GPU submission");
+        return pending.size() < pendingLimit;
+    }
     size_t PollCompleted(size_t maxReady) override {
         std::lock_guard lock(pendingMutex);
         size_t ready{};
@@ -56,7 +71,10 @@ public:
         size_t ready{};
         for (;;) {
             ready += PollCompleted(SIZE_MAX);
-            { std::lock_guard lock(pendingMutex); if (pending.empty()) return ready; }
+            {
+                std::lock_guard lock(pendingMutex);
+                if (pending.empty()) { drained = true; return ready; }
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     }
@@ -115,6 +133,7 @@ public:
             const bool busy = !sampled.empty() || !external.empty();
             pending.push_back({std::chrono::steady_clock::now() +
                              std::chrono::milliseconds(busy ? fenceDelay : 0), std::move(external)});
+            drained = false;
         }
         // Model a GPU fence followed by blocking FIFO presentation. Producer
         // notifications must already have been sent independently of both.
@@ -132,7 +151,9 @@ public:
     struct Pending { std::chrono::steady_clock::time_point deadline; std::vector<sp<NativeExternalFrame>> external; };
     std::deque<Pending> pending;
     int fenceDelay{}, blockDelay{}, acquireDelay{};
-    bool traceScene{};
+    bool traceScene{}, traceShutdown{}, throwReadyAfterSubmit{};
+    mutable std::atomic<bool> readyExceptionInjected{false};
+    bool drained{};
     u32 failSerial{UINT32_MAX};
 };
 std::unique_ptr<NativeRenderer> CreateNativeRenderer(u16, u16, bool, const NativeRendererConfig&) { return std::make_unique<HostRenderer>(); }
