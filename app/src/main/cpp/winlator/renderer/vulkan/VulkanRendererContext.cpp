@@ -72,12 +72,10 @@ VulkanRendererContext::~VulkanRendererContext() {
     destroyFrameGeneration();
     cleanupSwapchain();
     cleanupCursorTex();
-#ifdef LUDASHI_NATIVE_X11
     // texMap entries are aliases for AHB cache resources and intentionally do
     // not destroy them individually. Release every remaining cache import only
     // after the device is idle and command buffers/swapchain references retire.
     cleanupAllAHBCache();
-#endif
 
     vk_.DestroySampler(device, sampler, nullptr);
     vk_.DestroyDescriptorPool(device, winTexPool, nullptr);
