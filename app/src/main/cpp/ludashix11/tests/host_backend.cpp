@@ -29,6 +29,7 @@ public:
         traceScene = std::getenv("LUDASHI_HOST_TRACE_SCENE") != nullptr;
         traceShutdown = std::getenv("LUDASHI_HOST_TRACE_SHUTDOWN") != nullptr;
         throwReadyAfterSubmit = std::getenv("LUDASHI_HOST_THROW_READY_AFTER_SUBMIT") != nullptr;
+        throwPrepareAfterSubmit = std::getenv("LUDASHI_HOST_THROW_PREPARE_AFTER_SUBMIT") != nullptr;
         if (const char* value = std::getenv("LUDASHI_HOST_FAIL_DRAW_SERIAL")) failSerial = std::strtoul(value, nullptr, 10);
     }
     ~HostRenderer() override {
@@ -40,6 +41,13 @@ public:
         if (surface) ANativeWindow_release(surface);
     }
     void Surface(ANativeWindow* w) override { if (surface) ANativeWindow_release(surface); surface = w; }
+    void PrepareSurfaceChange() override {
+        std::lock_guard lock(pendingMutex);
+        const bool submittedPresent = std::ranges::any_of(pending,
+            [](const auto& frame) { return frame.hasPresent; });
+        if (throwPrepareAfterSubmit && submittedPresent && !prepareExceptionInjected.exchange(true))
+            throw std::runtime_error("Simulated surface preparation failure with GPU frame pending");
+    }
     void Options(bool, bool, int, float, float) override {}
     bool ReadyToDraw() const override {
         std::lock_guard lock(pendingMutex);
@@ -158,8 +166,8 @@ public:
     };
     std::deque<Pending> pending;
     int fenceDelay{}, blockDelay{}, acquireDelay{};
-    bool traceScene{}, traceShutdown{}, throwReadyAfterSubmit{};
-    mutable std::atomic<bool> readyExceptionInjected{false};
+    bool traceScene{}, traceShutdown{}, throwReadyAfterSubmit{}, throwPrepareAfterSubmit{};
+    mutable std::atomic<bool> readyExceptionInjected{false}, prepareExceptionInjected{false};
     bool drained{};
     u32 failSerial{UINT32_MAX};
 };
