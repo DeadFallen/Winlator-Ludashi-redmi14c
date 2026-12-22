@@ -1,3 +1,4 @@
+#include <type_traits>
 #include "base/diagnostics.h"
 #include "native_screen.h"
 #include "native_displayx_visibility.h"
@@ -696,8 +697,9 @@ void NativeScreen::Worker() {
     // Every backend limits outstanding submissions to at most three:
     // EGL=3, DisplayX=1/3, Vulkan=2. Reserve before the first Draw so
     // registering an already-submitted frame never allocates.
+    constexpr size_t MaxInFlightFrames = 3;
     std::vector<NativeFrame> inFlight;
-    inFlight.reserve(3);
+    inFlight.reserve(MaxInFlightFrames);
     static_assert(std::is_nothrow_move_constructible_v<NativeFrame>);
     static_assert(std::is_nothrow_move_assignable_v<NativeFrame>);
     std::vector<NativeFrame> recycled;
@@ -834,7 +836,7 @@ void NativeScreen::Worker() {
                 if (stop || surfaceDirty) return true;
                 if (!dirty) return false;
                 if (hasSurface && renderer &&
-                    (inFlight.size() >= inFlight.capacity() || !renderer->ReadyToDraw())) {
+                    (inFlight.size() >= MaxInFlightFrames || !renderer->ReadyToDraw())) {
                     if (DiagnosticsEnabled()) ++metricBusy;
                     return false;
                 }
