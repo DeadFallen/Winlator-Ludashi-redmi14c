@@ -7,6 +7,7 @@
 #include <system_error>
 #include <stdexcept>
 extern "C" void TestFinish();
+extern "C" void TestFailNextTransaction();
 extern "C" int TestProperties();
 extern "C" int TestDataSpace(int);
 extern "C" int TestHdrCalls(int);
