@@ -38,7 +38,6 @@ NativeDrawable::~NativeDrawable() {
 }
 void NativeDrawable::Writable() {
     if (!buffer && pixels.use_count() != 1) pixels = std::make_shared<std::vector<u8>>(*pixels);
-    ++revision;
 }
 void NativeDrawable::ReadPixels(u8* dst, s16 x, s16 y, u16 w, u16 h, u16 dst_stride) {
     if (x < 0 || y < 0 || u32(x) + w > width || u32(y) + h > height || dst_stride < w)
@@ -70,6 +69,7 @@ void NativeDrawable::WritePixels(const u8* src, s16 sx, s16 sy, s16 dx, s16 dy,
 
     Writable();
     Mapping mapping(*this, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN);
+    ++revision;
     auto* dst = static_cast<u8*>(mapping.Data());
     for (int y = top; y < bottom; ++y)
         memcpy(dst + size_t(y) * stride + left * 4,
@@ -93,6 +93,7 @@ void NativeDrawable::CopyAreaFrom(NativeDrawable& source, s16 sx, s16 sy, s16 dx
     const int right = std::min(int(width), int(dx) + w), bottom = std::min(int(height), int(dy) + h);
     if (right <= left || bottom <= top) return;
     Writable(); // Fork once if a scene/GPU frame still owns the old snapshot.
+    ++revision;
     const int sourceX = int(sx) + left - dx, sourceY = int(sy) + top - dy;
     const int rows = bottom - top;
     const bool backwards = &source == this && top > sourceY && top < sourceY + rows;
@@ -111,6 +112,7 @@ void NativeDrawable::FillRect(s32 x, s32 y, u32 w, u32 h, u32 color) {
     if (left >= right || top >= bottom) return;
     Writable();
     Mapping mapping(*this, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN);
+    ++revision;
     FillClipped(left, top, right, bottom, color, static_cast<u8*>(mapping.Data()));
 }
 void NativeDrawable::FillClipped(s32 left, s32 top, s32 right, s32 bottom, u32 color, u8* destination) {
@@ -122,6 +124,7 @@ void NativeDrawable::FillClipped(s32 left, s32 top, s32 right, s32 bottom, u32 c
 void NativeDrawable::WriteBinaryPixels(const u8* src, u16 w, u16 h, u32 fg, u32 bg) {
     Writable();
     Mapping mapping(*this, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN);
+    ++revision;
     auto* dst = static_cast<u8*>(mapping.Data());
     // X11 bitmaps use a 32-bit scanline pad.
     size_t row_bytes = ((size_t(w) + 31) / 32) * 4;
@@ -170,6 +173,7 @@ void NativeDrawable::DrawLines(const xPoint* p, u32 n, u32 color, u32 width) {
     if (!visible) return;
     Writable();
     Mapping mapping(*this, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN);
+    ++revision;
     auto* destination = static_cast<u8*>(mapping.Data());
     for (u32 i = 1; i < n; ++i) Line(p[i - 1], p[i], color, width, destination);
 }
@@ -180,6 +184,7 @@ void NativeDrawable::DrawPolySegments(const xSegment* p, u32 n, u32 color, u32 w
     if (!visible) return;
     Writable();
     Mapping mapping(*this, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN);
+    ++revision;
     auto* destination = static_cast<u8*>(mapping.Data());
     for (u32 i = 0; i < n; ++i) Line({p[i].x1, p[i].y1}, {p[i].x2, p[i].y2}, color, width, destination);
 }
