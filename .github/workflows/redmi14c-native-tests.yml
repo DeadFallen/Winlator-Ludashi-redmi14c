@@ -31,17 +31,11 @@ jobs:
       - name: Install host graphics dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ python3 libegl1-mesa-dev libgles2-mesa-dev libgl1-mesa-dev
-
-      - name: Setup Android SDK and NDK headers
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK
-        run: sdkmanager "ndk;29.0.14206865"
+          sudo apt-get install -y cmake ninja-build g++ python3 libegl-dev libgles-dev libgl-dev libegl1-mesa-dev libgles2-mesa-dev libgl1-mesa-dev
 
       - name: Build native host harness
         run: |
-          cmake -S app/src/main/cpp/ludashix11 -B "$RUNNER_TEMP/redmi14c-native" \
+          cmake -S app/src/main/cpp/ludashix11 -B "$RUNNER_TEMP/redmi14c-native" -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           cmake --build "$RUNNER_TEMP/redmi14c-native" --parallel 2
           "$RUNNER_TEMP/redmi14c-native/ludashix11_renderer_test"
@@ -58,7 +52,7 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
-          python3 app/src/main/cpp/ludashix11/tests/test_egl_renderer.py "$ANDROID_HOME/ndk/29.0.14206865"
+          python3 app/src/main/cpp/ludashix11/tests/test_egl_renderer.py
 
       - name: Test production DisplayX renderer
         env:
