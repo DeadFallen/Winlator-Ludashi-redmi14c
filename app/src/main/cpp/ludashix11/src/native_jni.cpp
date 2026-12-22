@@ -173,6 +173,7 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeInput)(JNIEnv* env, jclass, jlo
         else if (kind == 1) server->PointerDevice().SetButton(a, b != 0);
         else if (kind == 2) server->Keys().SetKeyState(static_cast<uint32_t>(a), b != 0);
     } catch (const std::exception& e) { fail(env, e.what()); }
+    catch (...) { fail(env, "Unknown native exception while processing input"); }
 }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeOptions)(JNIEnv*, jclass, jlong handle, jboolean fullscreen,
                                                           jboolean cursor, jint fps, jfloat refresh) {
@@ -184,9 +185,12 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeMagnifierZoom)(JNIEnv*, jclass,
     server->GetScreen().SetMagnifierZoom(zoom);
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_NAME(nativeError)(JNIEnv* env, jclass, jlong handle) {
-    auto server = session(handle); if (!server) return env->NewStringUTF("");
-    auto message = server->GetScreen().LastError();
-    return env->NewStringUTF(message.c_str());
+    try {
+        auto server = session(handle); if (!server) return env->NewStringUTF("");
+        auto message = server->GetScreen().LastError();
+        return env->NewStringUTF(message.c_str());
+    } catch (const std::exception& e) { fail(env, e.what()); return nullptr; }
+    catch (...) { fail(env, "Unknown native exception while reading native error"); return nullptr; }
 }
 extern "C" JNIEXPORT jlong JNICALL JNI_NAME(nativeVisualOptions)(JNIEnv* env, jclass, jlong handle,
         jint filter, jint postFX, jint stretch, jfloat sharpness, jboolean frameGen,
@@ -208,12 +212,15 @@ extern "C" JNIEXPORT jlong JNICALL JNI_NAME(nativeVisualOptions)(JNIEnv* env, jc
     catch (...) { fail(env, "Unknown native exception while updating visual options"); return 0; }
 }
 extern "C" JNIEXPORT jlongArray JNICALL JNI_NAME(nativeVisualState)(JNIEnv* env, jclass, jlong handle) {
-    auto server = session(handle); if (!server) return nullptr;
-    const auto state = server->GetScreen().VisualState();
-    const jlong values[] = {jlong(state[0]), jlong(state[1]), jlong(state[2])};
-    auto result = env->NewLongArray(3);
-    if (result) env->SetLongArrayRegion(result, 0, 3, values);
-    return result;
+    try {
+        auto server = session(handle); if (!server) return nullptr;
+        const auto state = server->GetScreen().VisualState();
+        const jlong values[] = {jlong(state[0]), jlong(state[1]), jlong(state[2])};
+        auto result = env->NewLongArray(3);
+        if (result) env->SetLongArrayRegion(result, 0, 3, values);
+        return result;
+    } catch (const std::exception& e) { fail(env, e.what()); return nullptr; }
+    catch (...) { fail(env, "Unknown native exception while reading visual state"); return nullptr; }
 }
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeDiagnostics)(JNIEnv*, jclass, jlong handle, jboolean enabled, jboolean commandCacheEnabled) {
     auto server = session(handle); if (!server) return;
@@ -290,17 +297,23 @@ bool findHandle(ludashi::x11::WindowNode* w, std::uint32_t atom, uint64_t handle
     return false;
 }
 }
-extern "C" JNIEXPORT jlong JNICALL JNI_NAME(nativeFocusHandle)(JNIEnv*, jclass, jlong handle) {
-    auto server = session(handle); if (!server) return 0;
-    auto lock = server->Lock();
-    const auto atom = server->Atoms().Find("_NET_WM_HWND");
-    return atom >= 0 ? windowHandle(server->Windows().FocusedWindow(), atom) : 0;
+extern "C" JNIEXPORT jlong JNICALL JNI_NAME(nativeFocusHandle)(JNIEnv* env, jclass, jlong handle) {
+    try {
+        auto server = session(handle); if (!server) return 0;
+        auto lock = server->Lock();
+        const auto atom = server->Atoms().Find("_NET_WM_HWND");
+        return atom >= 0 ? windowHandle(server->Windows().FocusedWindow(), atom) : 0;
+    } catch (const std::exception& e) { fail(env, e.what()); return 0; }
+    catch (...) { fail(env, "Unknown native exception while reading focused window"); return 0; }
 }
-extern "C" JNIEXPORT jboolean JNICALL JNI_NAME(nativeHasWindow)(JNIEnv*, jclass, jlong sessionHandle, jlong hwnd) {
-    auto server = session(sessionHandle); if (!server || !hwnd) return false;
-    auto lock = server->Lock();
-    const auto atom = server->Atoms().Find("_NET_WM_HWND");
-    return atom >= 0 && findHandle(server->Windows().GetRootWindow(), atom, hwnd);
+extern "C" JNIEXPORT jboolean JNICALL JNI_NAME(nativeHasWindow)(JNIEnv* env, jclass, jlong sessionHandle, jlong hwnd) {
+    try {
+        auto server = session(sessionHandle); if (!server || !hwnd) return false;
+        auto lock = server->Lock();
+        const auto atom = server->Atoms().Find("_NET_WM_HWND");
+        return atom >= 0 && findHandle(server->Windows().GetRootWindow(), atom, hwnd);
+    } catch (const std::exception& e) { fail(env, e.what()); return JNI_FALSE; }
+    catch (...) { fail(env, "Unknown native exception while checking window handle"); return JNI_FALSE; }
 }
 
 extern "C" JNIEXPORT jboolean JNICALL JNI_NAME(nativeStartupContent)(JNIEnv*, jclass, jlong handle) {
