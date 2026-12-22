@@ -18,6 +18,11 @@ def method(signature):
 
 destructor = method("VulkanRendererContext::~VulkanRendererContext(")
 cleanup = method("void VulkanRendererContext::cleanupAllAHBCache(")
+selection = method("void VulkanRendererContext::pickPhysicalDevice(")
+assert "VK_QUEUE_GRAPHICS_BIT" in selection
+assert "vk_.GetPhysicalDeviceSurfaceSupportKHR" in selection
+assert 'No Vulkan queue family supports graphics and surface presentation' in selection
+assert "physicalDevice = devs[0]" not in selection, "must not select an arbitrary non-presentable queue family"
 idle = destructor.index("vk_.DeviceWaitIdle(device)")
 swapchain = destructor.index("cleanupSwapchain()")
 ahb = destructor.index("cleanupAllAHBCache()")
@@ -30,4 +35,4 @@ for operation in (
 ):
     assert operation in cleanup, f"AHB cache cleanup is missing {operation}"
 assert destructor.count("cleanupAllAHBCache()") == 1
-print("PASS: Vulkan teardown releases cached AHardwareBuffer references and all imported Vulkan objects in safe order")
+print("PASS: Vulkan teardown releases cached AHardwareBuffer imports in safe order; device selection rejects non-presentable queues")
