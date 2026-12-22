@@ -87,8 +87,17 @@ int main(int argc,char**) {
         NativeDrawable hardware(31,23,24,ahb), cpu(31,23,24);
         Check(ahb->refs == 2);
         hardware.WritePixels(initial.data(),0,0,0,0,31,23,31);
+        Check(ahb->locks == ahb->unlocks && !ahb->locked);
         cpu.CopyAreaFrom(hardware,0,0,0,0,31,23); Check(Read(cpu)==initial);
+        Check(ahb->locks == ahb->unlocks && !ahb->locked);
         hardware.CopyAreaFrom(cpu,0,0,0,0,31,23); Check(Read(hardware)==initial);
+        Check(ahb->locks == ahb->unlocks && !ahb->locked);
+        // Repeated CPU access must always return the AHB to GPU/composer ownership.
+        for (int i = 0; i < 32; ++i) {
+            auto pixels = Read(hardware);
+            Check(pixels == initial);
+            Check(ahb->locks == ahb->unlocks && !ahb->locked);
+        }
     }
     Check(ahb->refs == 1);
     AHardwareBuffer_release(ahb);
