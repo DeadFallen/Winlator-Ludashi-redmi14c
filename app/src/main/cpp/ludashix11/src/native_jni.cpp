@@ -18,7 +18,12 @@ std::shared_ptr<ludashi::x11::DisplayRuntime> session(jlong handle) {
     auto i = sessions.find(handle); return i == sessions.end() ? nullptr : i->second;
 }
 void fail(JNIEnv* env, const char* message) {
-    env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), message);
+    // Never replace an exception already raised by a failed JNI operation.
+    if (env->ExceptionCheck()) return;
+    jclass type = env->FindClass("java/lang/IllegalStateException");
+    if (!type) return;
+    env->ThrowNew(type, message);
+    env->DeleteLocalRef(type);
 }
 struct JavaString {
     JNIEnv* env; jstring value; const char* text;
@@ -73,15 +78,28 @@ struct WindowListener {
 #define JNI_NAME(name) Java_com_winlator_cmod_widget_NativeX11View_##name
 extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeWindowListener)(JNIEnv* env, jclass, jlong handle, jobject view) {
     auto server = session(handle); if (!server) return;
-    auto listener = std::make_shared<WindowListener>();
-    env->GetJavaVM(&listener->vm);
-    listener->view = env->NewGlobalRef(view);
-    auto cls = env->GetObjectClass(view);
-    listener->mapped = env->GetMethodID(cls, "onNativeWindowMapped", "(ILjava/lang/String;Z)V");
-    env->DeleteLocalRef(cls);
-    if (!listener->view || !listener->mapped) return;
-    auto lock = server->Lock();
-    server->Windows().onWindowMapped = [listener, &atoms = server->Atoms()](ludashi::x11::WindowNode* window) { listener->notify(window, atoms); };
+    try {
+        auto listener = std::make_shared<WindowListener>();
+        if (env->GetJavaVM(&listener->vm) != JNI_OK) {
+            fail(env, "Cannot obtain JavaVM for native window listener");
+            return;
+        }
+        listener->view = env->NewGlobalRef(view);
+        if (!listener->view) return; // Preserve a pending OutOfMemoryError.
+        auto cls = env->GetObjectClass(view);
+        if (!cls) return;
+        listener->mapped = env->GetMethodID(cls, "onNativeWindowMapped", "(ILjava/lang/String;Z)V");
+        env->DeleteLocalRef(cls);
+        if (!listener->mapped) return; // Preserve a pending lookup exception.
+        auto lock = server->Lock();
+        server->Windows().onWindowMapped = [listener, &atoms = server->Atoms()](ludashi::x11::WindowNode* window) {
+            listener->notify(window, atoms);
+        };
+    } catch (const std::exception& e) {
+        fail(env, e.what());
+    } catch (...) {
+        fail(env, "Unknown native exception while registering window listener");
+    }
 }
 extern "C" JNIEXPORT jlong JNICALL JNI_NAME(nativeCreate)(JNIEnv* env, jclass, jint width, jint height, jboolean validation,
         jstring driverPath, jstring libraryName, jstring nativeLibDir, jint presentMode, jboolean swapRB, jint backend, jint flags) {
