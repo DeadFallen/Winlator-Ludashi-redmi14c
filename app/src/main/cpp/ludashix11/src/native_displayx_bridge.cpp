@@ -17,7 +17,7 @@ struct ScopedFd {
     ~ScopedFd() { if (value >= 0) close(value); }
     ScopedFd(const ScopedFd&) = delete;
     ScopedFd& operator=(const ScopedFd&) = delete;
-    int release() { return std::exchange(value, -1); }
+    int release() { const int fd = value; value = -1; return fd; }
 };
 struct Peer {
     int fd;
