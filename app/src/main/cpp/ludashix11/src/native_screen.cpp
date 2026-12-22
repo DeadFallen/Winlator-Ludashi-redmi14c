@@ -825,8 +825,21 @@ void NativeScreen::Worker() {
             }
         }
         if (renderer) {
+            // Surface preparation and fence draining are independent cleanup
+            // steps. A failed detach/hide transaction must not skip the final
+            // GPU wait that protects frame-owned AHardwareBuffer references.
             try {
                 renderer->PrepareSurfaceChange();
+            } catch (const std::exception& e) {
+                try { diagnostics::Write(diagnostics::Severity::Error,
+                    "Native GPU shutdown surface preparation failed: {}", e.what()); }
+                catch (...) {}
+            } catch (...) {
+                try { diagnostics::Write(diagnostics::Severity::Error,
+                    "Native GPU shutdown surface preparation failed with unknown exception"); }
+                catch (...) {}
+            }
+            try {
                 std::lock_guard completionLock(completionMutex);
                 retire(renderer->Drain());
             } catch (const std::exception& e) {
