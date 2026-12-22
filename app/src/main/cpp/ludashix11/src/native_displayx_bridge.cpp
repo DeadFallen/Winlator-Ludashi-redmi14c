@@ -67,7 +67,19 @@ struct NativeDisplayXBridge::Impl {
             throw std::runtime_error("X++ DisplayX+ socket is already in use");
         }
         try {
-            acceptThread = std::thread([this] { Accept(); });
+            acceptThread = std::thread([this] {
+                try {
+                    Accept();
+                } catch (const std::exception& e) {
+                    try { diagnostics::Write(diagnostics::Severity::Error,
+                        "DisplayX accept worker stopped: {}", e.what()); } catch (...) {}
+                    stopped = true;
+                } catch (...) {
+                    try { diagnostics::Write(diagnostics::Severity::Error,
+                        "DisplayX accept worker stopped with unknown exception"); } catch (...) {}
+                    stopped = true;
+                }
+            });
         } catch (...) {
             close(listener);
             throw;
@@ -255,7 +267,11 @@ struct NativeDisplayXBridge::Impl {
                     break;
             }
         } catch (const std::exception &error) {
-            diagnostics::Write(diagnostics::Severity::Error, "X++ DisplayX+ peer rejected: {}", error.what());
+            try { diagnostics::Write(diagnostics::Severity::Error, "X++ DisplayX+ peer rejected: {}", error.what()); }
+            catch (...) {}
+        } catch (...) {
+            try { diagnostics::Write(diagnostics::Severity::Error,
+                "X++ DisplayX+ peer stopped with unknown exception"); } catch (...) {}
         }
         peer->Stop();
         for (auto &[id, chain] : chains)
