@@ -2498,11 +2498,15 @@ void VulkanRendererContext::updateWindowContentAHB(int64_t id, AHardwareBuffer* 
         }
         AHardwareBuffer_acquire(ahb);
         ahbImportCache[ahb] = tmp;
-        windowAhbs[id].push_back(ahb);
         cit = ahbImportCache.find(ahb);
         RLOG("updateWindowContentAHB: imported new AHB %p img=%p for id=%" PRId64 " (%dx%d)",
             (void*)ahb, (void*)tmp.img, id, tmp.w, tmp.h);
     }
+    // One imported AHB can be referenced by more than one drawable ID. Track
+    // every owner, not only the ID that happened to trigger the first import.
+    auto& ownedAhbs = windowAhbs[id];
+    if (std::find(ownedAhbs.begin(), ownedAhbs.end(), ahb) == ownedAhbs.end())
+        ownedAhbs.push_back(ahb);
     WinTex& src = cit->second;
     WinTex& wt  = texMap[id];
     if (!wt.isAHB && wt.img!=VK_NULL_HANDLE) destroyWinTex(wt);
@@ -2537,6 +2541,12 @@ void VulkanRendererContext::removeWindow(int64_t id) {
         for (AHardwareBuffer* ahb : wit->second) {
             auto cit = ahbImportCache.find(ahb);
             if (cit != ahbImportCache.end()) {
+                const bool stillReferenced = std::any_of(texMap.begin(), texMap.end(),
+                    [ahb](const auto& entry) {
+                        return entry.second.isAHB && entry.second.ahb == ahb;
+                    });
+                if (stillReferenced)
+                    continue;
                 WinTex deferred = cit->second; deferred.isAHB = false;
                 deleteQueue.push_back({deferred, pendingFrameSerial ? pendingFrameSerial : submittedSerial, ahb});
                 retirePending.store(true, std::memory_order_release);
