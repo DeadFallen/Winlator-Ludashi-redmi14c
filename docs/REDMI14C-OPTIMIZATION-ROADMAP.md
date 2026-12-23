@@ -472,3 +472,12 @@ Fault injection активируется только переменными о�
 Повторный CI после добавления объявления fault-injection hook прошёл компиляцию, но завершился SIGSEGV в production DisplayX renderer test. Анализ исходника выявил ошибку в новом helper `CreateTransaction()`: его тело ошибочно вызывало сам helper рекурсивно вместо `api->transaction()`. Любая попытка создать транзакцию приводила к неограниченной рекурсии и переполнению стека.
 
 Исправление ограничено одной строкой: helper теперь вызывает функцию создания транзакции через SurfaceControl API, проверяет результат на `nullptr` и выбрасывает контролируемое исключение при отказе. Fault-injection тесты сохраняются и должны подтвердить как отказ создания транзакции, так и fallback освобождения control references. Предыдущий CI подтвердил остальные JNI/thread/EGL/ARM64 проверки, но DisplayX пока не считается прошедшим до нового полного запуска.
+
+
+### 23.12.2026 — DisplayX: единая проверка создания SurfaceControl transaction
+
+Продолжение аудита показало, что после введения `CreateTransaction()` два участка ещё обходили проверку `nullptr`: `PrepareSurfaceChange()` и создание/показ root-layer при подключении новой ANativeWindow. При отказе `ASurfaceTransaction_create()` они могли передать нулевой указатель в операции SurfaceControl.
+
+Оба вызова переведены на общий `CreateTransaction()`. Теперь создание транзакций в Draw, PrepareSurfaceChange, Surface attach/detach и teardown использует одну проверку и единое исключительное поведение. При ошибке подготовки поверхности NativeScreen уже имеет независимые этапы cleanup: Drain и detach не пропускаются из-за сбоя PrepareSurfaceChange.
+
+Нужно подтвердить полный CI, включая production DisplayX fault-injection tests и Android ARM64 link. Отдельно требуется проверить тестовым отказом создание транзакции именно при attach/Prepare, а не только в teardown. Runtime на SurfaceFlinger устройства остаётся открытым. APK и Vulkan не затрагивались.

@@ -341,7 +341,7 @@ class DisplayXNativeRenderer final : public NativeRenderer {
     void PrepareSurfaceChange() override {
         if (!root)
             return;
-        auto *transaction = api->transaction();
+        auto *transaction = CreateTransaction();
         for (auto &[key, layer] : layers) {
             api->buffer(transaction, layer.control, nullptr, -1);
             layer.attached = false;
@@ -398,7 +398,7 @@ class DisplayXNativeRenderer final : public NativeRenderer {
             root = api->root(window, "X++ DisplayX");
             if (!root)
                 throw std::runtime_error("Cannot attach X++ DisplayX surface");
-            auto *transaction = api->transaction();
+            auto *transaction = CreateTransaction();
             api->visibility(transaction, root, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
             api->apply(transaction);
             api->destroy(transaction);
