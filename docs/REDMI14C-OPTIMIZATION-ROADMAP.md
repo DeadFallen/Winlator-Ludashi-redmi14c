@@ -481,3 +481,14 @@ Fault injection активируется только переменными о�
 Оба вызова переведены на общий `CreateTransaction()`. Теперь создание транзакций в Draw, PrepareSurfaceChange, Surface attach/detach и teardown использует одну проверку и единое исключительное поведение. При ошибке подготовки поверхности NativeScreen уже имеет независимые этапы cleanup: Drain и detach не пропускаются из-за сбоя PrepareSurfaceChange.
 
 Нужно подтвердить полный CI, включая production DisplayX fault-injection tests и Android ARM64 link. Отдельно требуется проверить тестовым отказом создание транзакции именно при attach/Prepare, а не только в teardown. Runtime на SurfaceFlinger устройства остаётся открытым. APK и Vulkan не затрагивались.
+
+
+### 23.12.2026 — DisplayX: fault injection для attach и PrepareSurfaceChange
+
+После централизации создания транзакций добавлены отдельные проверки двух ранее не покрытых точек отказа:
+
+- **Attach:** SurfaceControl root успешно создаётся, затем инъекция заставляет `ASurfaceTransaction_create()` вернуть `nullptr`. Проверяется, что ошибка выходит контролируемо, renderer сохраняет состояние владения root/window, а последующий `Surface(nullptr)` освобождает созданный control.
+- **PrepareSurfaceChange:** отказ создания транзакции должен завершиться исключением, но не повреждать состояние renderer. Последующий явный detach обязан освободить root и окно.
+- В обоих случаях сравнивается число созданных и освобождённых SurfaceControl. Это ловит утечки ссылок на root при частично завершённом attach и после неудачной подготовки поверхности.
+
+Проверки выполняются на SurfaceControl API-модели в host CI. Они подтверждают исключительные пути владения, но не заменяют runtime-проверку SurfaceFlinger на Redmi 14C. Изменение не затрагивает нормальную отправку кадров, EGL, Vulkan или графические настройки. APK не собирается.

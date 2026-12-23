@@ -208,6 +208,35 @@ int main() {
         assert(TestHintCreated() == 2);
     }
     assert(TestControls() == TestReleased());
+    // If transaction creation fails after the root is created during attach,
+    // the renderer must retain enough ownership state for a later detach to clean up.
+    {
+        const int controlsBefore = TestControls(), releasedBefore = TestReleased();
+        auto renderer = CreateNativeDisplayXRenderer(640, 480, config);
+        TestFailNextTransaction();
+        bool attachFailed = false;
+        try { renderer->Surface(new ANativeWindow); }
+        catch (const std::runtime_error&) { attachFailed = true; }
+        assert(attachFailed);
+        assert(TestControls() - controlsBefore == 1); // Root was created before transaction failure.
+        renderer->Surface(nullptr);
+        assert(TestControls() - controlsBefore == TestReleased() - releasedBefore);
+    }
+    assert(TestControls() == TestReleased());
+    // A failed PrepareSurfaceChange must not prevent a subsequent explicit detach.
+    {
+        const int controlsBefore = TestControls(), releasedBefore = TestReleased();
+        auto renderer = CreateNativeDisplayXRenderer(640, 480, config);
+        renderer->Surface(new ANativeWindow);
+        TestFailNextTransaction();
+        bool prepareFailed = false;
+        try { renderer->PrepareSurfaceChange(); }
+        catch (const std::runtime_error&) { prepareFailed = true; }
+        assert(prepareFailed);
+        renderer->Surface(nullptr);
+        assert(TestControls() - controlsBefore == TestReleased() - releasedBefore);
+    }
+    assert(TestControls() == TestReleased());
     // If even the detach transaction cannot be allocated, release native control references directly.
     {
         const int controlsBefore = TestControls(), releasedBefore = TestReleased();
