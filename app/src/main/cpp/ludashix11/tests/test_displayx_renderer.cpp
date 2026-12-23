@@ -237,6 +237,24 @@ int main() {
         assert(TestControls() - controlsBefore == TestReleased() - releasedBefore);
     }
     assert(TestControls() == TestReleased());
+    // A Draw transaction allocation failure must abandon claimed external frames exactly once.
+    {
+        auto renderer = CreateNativeDisplayXRenderer(640, 480, config);
+        renderer->Surface(new ANativeWindow);
+        auto external = std::make_shared<NativeExternalFrame>();
+        external->drawable = image;
+        int completions{};
+        external->completion = [&] { ++completions; };
+        NativeFrame frame;
+        frame.entries.push_back({image, nullptr, image->Pixels(), image->Revision(), 0, 0, true, 1, 32, 32, external});
+        TestFailNextTransaction();
+        bool drawFailed = false;
+        try { renderer->Draw(frame); }
+        catch (const std::runtime_error&) { drawFailed = true; }
+        assert(drawFailed && completions == 1 && external->acknowledged.load());
+        renderer->Surface(nullptr);
+    }
+    assert(TestControls() == TestReleased());
     // If even the detach transaction cannot be allocated, release native control references directly.
     {
         const int controlsBefore = TestControls(), releasedBefore = TestReleased();
