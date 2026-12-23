@@ -131,7 +131,7 @@ class DisplayXNativeRenderer final : public NativeRenderer {
     std::unordered_map<u64, Layer> layers;
     sp<Queue> queue = std::make_shared<Queue>();
     ASurfaceTransaction *CreateTransaction() {
-        auto *transaction = CreateTransaction();
+        auto *transaction = api->transaction();
         if (!transaction)
             throw std::runtime_error("Cannot create X++ DisplayX SurfaceControl transaction");
         return transaction;
