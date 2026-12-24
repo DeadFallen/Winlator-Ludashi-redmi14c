@@ -520,3 +520,33 @@ Fault injection активируется только переменными о�
 **Результат аудита:** подтверждённого дефекта порядка регистрации callback, FIFO retirement или блокирующей отправки completion не найдено. Код не менялся, чтобы не вносить спекулятивную синхронизацию и не ухудшать производительность. Остаётся ограничение host-модели: она вручную завершает mock-транзакции и не доказывает фактическую доставку callback системой SurfaceFlinger на Redmi 14C. Проверка реального callback, смены поверхности и длительного Drain остаётся обязательной device-runtime валидацией.
 
 Этапы 1–3 остаются в аудите; Vulkan/PanVK/DXVK/VKD3D не затрагивались. APK не собирался.
+
+
+
+### 24.12.2026 — JNI session ownership и порядок shutdown
+
+Завершён повторный аудит границы JNI session registry и цепочки остановки DisplayRuntime → NativeScreen.
+
+**JNI session registry:**
+- `session(handle)` копирует `shared_ptr<DisplayRuntime>` под `sessions_mutex`. Каждый JNI-вызов, успешно получивший сессию, удерживает объект до завершения своего локального вызова.
+- `nativeDestroy` перемещает shared_ptr из registry и удаляет запись под mutex, но выполняет `reset()` после выхода из критической секции. Поэтому длительное присоединение native worker threads не блокирует получение/проверку других session handles и не удерживает registry mutex.
+- Вызовы, начавшиеся после удаления handle, получают пустой shared_ptr и безопасно завершаются без обращения к уничтожаемому объекту. Вызовы, начавшиеся до удаления, завершаются на удерживаемом ими экземпляре.
+- `nativeSurface` сохраняет RAII-владение ссылкой ANativeWindow до успешного принятия ссылки NativeScreen; это исключает утечку при исключении в UpdateSurface.
+
+**Порядок DisplayRuntime shutdown:**
+- `DisplayRuntime::~DisplayRuntime` вызывает `Shutdown()`, который сигнализирует eventfd и присоединяет X11 server thread, если тот был запущен.
+- После остановки event loop удаляется DisplayX bridge, затем вызывается `screen.reset()`. Таким образом, protocol/event thread и bridge не продолжают обращаться к сцене во время остановки compositor worker.
+- `NativeScreen::~NativeScreen` выставляет stop, будит worker и присоединяет его до освобождения принадлежащего NativeScreen ANativeWindow.
+- Worker shutdown останавливает и присоединяет retirement thread, независимо пытается подготовить поверхность и выполнить Drain, затем уничтожает renderer до уничтожения оставшихся in-flight NativeFrame. При исключении после GPU submission backend teardown остаётся последним барьером владения ресурсами.
+- Исключение из основного тела Worker перехватывается лямбдой потока, записывается в LastError и будит ожидающих; исключение из server RunLoop аналогично перехватывается и не пересекает границу std::thread.
+
+**Существующие регрессионные проверки:**
+- `tests/test_server_thread_shutdown.py`: искусственное исключение в RunLoop должно быть записано, процесс остаётся жив, а shutdown завершается без sanitizer/runtime ошибок.
+- `tests/test_worker_shutdown.py`: искусственное исключение после GPU submission и ошибка PrepareSurfaceChange; проверяется, что retirement thread остановлен, GPU fence реально ожидается (задержка теста 600 мс), renderer уничтожается только после Drain с нулём pending кадров, а X11 server остаётся отзывчивым.
+- Полный native CI дополнительно компилирует production JNI/EGL/DisplayX код и выполняет Android ARM64 link validation.
+
+**Результат:** подтверждённого use-after-free, освобождения renderer до Drain или удержания session registry mutex во время join не найдено. Код не менялся: текущие ownership и shutdown границы уже соответствуют проверяемым сценариям, а дополнительная блокировка вокруг каждого JNI-вызова не нужна и добавила бы contention.
+
+**Ограничения:** host tests проверяют C++ lifetime и моделируемые GPU fences, но не запускают конкурентные JNI-вызовы из реальной ART VM и не измеряют задержки SurfaceFlinger на Redmi 14C. На устройстве остаются обязательными проверки быстрого start/stop, смены Surface во время активности, уничтожения сессии при открытом контейнере и повторного запуска после остановки.
+
+Этапы 1–3 остаются в состоянии расширенного аудита до device-runtime валидации. Vulkan/PanVK/DXVK/VKD3D не затрагивались. APK не собирался.
