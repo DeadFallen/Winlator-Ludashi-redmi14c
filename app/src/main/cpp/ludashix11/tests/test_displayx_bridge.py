@@ -51,6 +51,7 @@ def run(binary):
                 stdout=subprocess.PIPE, stderr=log, text=True,
                 env={**os.environ, 'LUDASHI_HOST_DISPLAYX': '1', 'LUDASHI_HOST_FENCE_DELAY_MS': '150'})
             child.close()
+            idle_peer = None
             try:
                 assert process.stdout.readline().strip() == 'ready'
                 client = Client(channel)
@@ -102,10 +103,21 @@ def run(binary):
                 present(peer, 99, 500)
                 while peer.recv(128):
                     pass
-                peer.close(); client.barrier(); client.close()
-                print('PASS: DisplayX+ packets/AHBs/fences, FIFO completion, mailbox image release, XID reuse and malformed peers')
+                peer.close()
+                # Keep a valid peer connected but idle while the bridge is destroyed.
+                # This exercises peer-worker shutdown as well as the idle accept loop.
+                idle_peer = connect()
+                swapchain(idle_peer, window)
+                time.sleep(.15)
+                client.barrier(); client.close()
+                print('PASS: DisplayX+ packets/AHBs/fences, FIFO completion, mailbox image release, XID reuse, malformed peers and idle-peer shutdown')
             finally:
-                process.terminate(); process.wait(10); channel.close()
+                try:
+                    process.terminate(); process.wait(10)
+                finally:
+                    if idle_peer is not None:
+                        idle_peer.close()
+                    channel.close()
                 assert process.returncode == 0, log_path.read_text()
                 output = log_path.read_text()
                 assert 'ERROR: AddressSanitizer' not in output and 'runtime error:' not in output, output
